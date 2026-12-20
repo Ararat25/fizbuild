@@ -1,0 +1,735 @@
+openapi: 3.0.3
+
+info:
+  title: ФизBuild Gateway API
+  version: 1.0.0
+  description: >-
+    Публичный API системы ФизBuild для студентов и преподавателей. Клиенты обращаются только к Gateway,
+    он сам вызывает Store и Analyze по контрактам store.yaml и analyze.yaml.
+
+
+    Статус проверки в реестре не хранится, а выводится из наличия отчёта в Analyze. Отчёт есть, значит
+    проверка выполнена (analyzed). Отчёта нет, значит проверка ожидает (analysis_pending). Красный отчёт,
+    то есть report.success равный false, не считается ошибкой и приходит с кодом 2xx.
+
+
+    Любая ошибка возвращается объектом error с полями code, message и details. Поле code содержит
+    стабильный идентификатор, message содержит понятный текст на русском языке, details необязательно.
+    Для кода 500 сообщение общее, подробности пишутся только в лог. Используются коды validation_failed (400),
+    submission_not_found (404), report_not_found (404), file_too_large (413), internal (500),
+    store_unavailable (503) и analysis_unavailable (503). Сервис считается недоступным при отказе соединения,
+    таймауте, сетевой ошибке, ответе 5xx или нечитаемом ответе.
+
+
+    Поле student_id должно содержать от 1 до 128 символов Unicode после удаления пробелов по краям.
+    Поле assignment_id должно соответствовать шаблону из схемы. Идентификаторы сдач и артефактов это
+    канонические UUID, буквы в них только строчные, а значение в пути в другом формате приводит к ответу 404.
+    Имя файла берётся из multipart как последний элемент пути и нужно только для отображения.
+    Если оно длиннее 255 символов, оно обрезается.
+
+
+    Пустой файл не считается ошибкой, он принимается и получает красный отчёт. Время указывается
+    по RFC 3339 в UTC. Авторизации нет. Если клиент не передал заголовок X-Request-ID, Gateway создаёт его
+    сам, передаёт Store и Analyze и возвращает в каждом ответе.
+
+servers:
+  - url: http://localhost:8080
+    description: Локальный запуск
+
+tags:
+  - name: submissions
+    description: Сдачи работ и их проверка
+  - name: assignments
+    description: Сводка по заданию для преподавателя
+  - name: system
+    description: Служебные эндпоинты
+
+paths:
+  /submissions:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [submissions]
+      operationId: submitWork
+      summary: Сдать работу
+      description: >-
+        Сдача выполняется синхронно. Gateway проверяет вход, сохраняет файл в Store, записывает сдачу
+        в реестр и отправляет файл в Analyze. Если Store недоступен, возвращается 503 store_unavailable
+        и сдача не фиксируется. Если Analyze недоступен, файл и запись о сдаче сохраняются, возвращается
+        503 analysis_unavailable, а в details передаются submission_id и status со значением
+        analysis_pending. Проверку после этого можно повторить запросом POST /submissions/{id}/analysis.
+        Если сдачу не удалось записать в реестр, возвращается 500 internal, а файл удаляется из Store,
+        ошибка удаления пишется только в лог. Красный отчёт тоже возвращается с кодом 201.
+        Ключей идемпотентности нет, поэтому повторная отправка создаёт новую сдачу.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [student_id, assignment_id, file]
+              properties:
+                student_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+                  description: Кто сдаёт. Длина считается после удаления пробелов по краям.
+                  example: ivanov.ia
+                assignment_id:
+                  type: string
+                  pattern: '^[A-Za-z0-9._-]{1,64}$'
+                  description: По какому заданию сдаётся работа.
+                  example: hw2-rest
+                file:
+                  type: string
+                  format: binary
+                  description: Архив или исходники, размер не больше MAX_UPLOAD_BYTES (по умолчанию 10 MiB).
+      responses:
+        '201':
+          description: Сдача зафиксирована и проверена.
+          headers:
+            Location:
+              description: Путь к созданной сдаче.
+              schema:
+                type: string
+              example: /submissions/7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SubmissionWithReport'
+              example:
+                submission:
+                  id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                  student_id: ivanov.ia
+                  assignment_id: hw2-rest
+                  artifact_id: c4f1a8d2-6b3e-4d79-8a15-2e9f0b7c3d41
+                  filename: hw2-ivanov.zip
+                  size_bytes: 48213
+                  submitted_at: '2026-12-20T10:15:30Z'
+                report:
+                  submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                  success: true
+                  checks:
+                    - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+                    - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+                    - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+                    - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+                    - {name: has_readme, passed: true, details: 'найден README.md'}
+                    - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+                  analyzed_at: '2026-12-20T10:15:31Z'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '413':
+          $ref: '#/components/responses/FileTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: Store или Analyze недоступен, различаются по error.code.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/StoreUnavailableError'
+                  - $ref: '#/components/schemas/AnalysisPendingError'
+              examples:
+                store_unavailable:
+                  summary: Store недоступен, сдача не зафиксирована
+                  value:
+                    error:
+                      code: store_unavailable
+                      message: 'Сервис хранения файлов временно недоступен. Сдача не принята, повторите попытку позже.'
+                analysis_unavailable:
+                  summary: Analyze недоступен, сдача сохранена
+                  value:
+                    error:
+                      code: analysis_unavailable
+                      message: 'Сдача сохранена, но сервис проверки временно недоступен. Повторите проверку позже запросом POST /submissions/{id}/analysis.'
+                      details:
+                        submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                        status: analysis_pending
+
+  /submissions/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/SubmissionId'
+    get:
+      tags: [submissions]
+      operationId: getSubmission
+      summary: Факты о сдаче
+      description: >-
+        Данные берутся из реестра. Analyze не вызывается, поэтому ответ не зависит от его доступности.
+      responses:
+        '200':
+          description: Сдача найдена.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+              example:
+                id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                student_id: ivanov.ia
+                assignment_id: hw2-rest
+                artifact_id: c4f1a8d2-6b3e-4d79-8a15-2e9f0b7c3d41
+                filename: hw2-ivanov.zip
+                size_bytes: 48213
+                submitted_at: '2026-12-20T10:15:30Z'
+        '404':
+          $ref: '#/components/responses/SubmissionNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /submissions/{id}/report:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/SubmissionId'
+    get:
+      tags: [submissions]
+      operationId: getSubmissionReport
+      summary: Отчёт о проверке сдачи
+      description: >-
+        Gateway проверяет сдачу в реестре и запрашивает отчёт у Analyze. Если сдача есть, а отчёта нет,
+        возвращается 404 report_not_found. Проверку в этом случае можно запустить запросом
+        POST /submissions/{id}/analysis.
+      responses:
+        '200':
+          description: Отчёт найден.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              examples:
+                green:
+                  $ref: '#/components/examples/ReportGreen'
+                red:
+                  $ref: '#/components/examples/ReportRed'
+        '404':
+          description: Сдачи нет (submission_not_found) или проверка ещё не выполнялась (report_not_found).
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                submission_not_found:
+                  value:
+                    error:
+                      code: submission_not_found
+                      message: 'Сдача не найдена.'
+                report_not_found:
+                  value:
+                    error:
+                      code: report_not_found
+                      message: 'Проверка этой сдачи ещё не выполнена. Запустите её запросом POST /submissions/{id}/analysis.'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AnalysisUnavailable'
+
+  /submissions/{id}/analysis:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/SubmissionId'
+    post:
+      tags: [submissions]
+      operationId: retryAnalysis
+      summary: Повторить проверку сдачи
+      description: >-
+        Gateway берёт файл сдачи из Store по artifact_id и отправляет его в Analyze. Тело запроса не нужно.
+        Операция идемпотентна, отчёт заменяется новым, поэтому её можно вызывать и для уже проверенной
+        сдачи. Если сдача есть в реестре, а файла в Store нет, это рассинхрон данных, возвращается
+        500 internal, подробности только в логе.
+      responses:
+        '200':
+          description: Проверка выполнена, отчёт создан или заменён. Красный отчёт тоже возвращается с кодом 200.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              example:
+                submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                success: true
+                checks:
+                  - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+                  - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+                  - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+                  - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+                  - {name: has_readme, passed: true, details: 'найден README.md'}
+                  - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+                analyzed_at: '2026-12-20T10:15:31Z'
+        '404':
+          $ref: '#/components/responses/SubmissionNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          description: Store или Analyze недоступен, различаются по error.code.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                store_unavailable:
+                  value:
+                    error:
+                      code: store_unavailable
+                      message: 'Сервис хранения файлов временно недоступен. Повторите попытку позже.'
+                analysis_unavailable:
+                  value:
+                    error:
+                      code: analysis_unavailable
+                      message: 'Сервис проверки временно недоступен. Повторите попытку позже.'
+
+  /assignments/{assignment_id}/reports:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/AssignmentId'
+    get:
+      tags: [assignments]
+      operationId: getAssignmentReports
+      summary: Сводка по заданию
+      description: >-
+        Сводка собирается на лету из сдач реестра и отчётов Analyze, которые запрашиваются пачками по 100.
+        Новые сдачи идут первыми по submitted_at. При latest_only равном true остаётся только последняя
+        сдача каждого студента, студенты различаются по точному значению student_id. Для статуса
+        analysis_pending поля success и checks равны null и всегда присутствуют. Счётчик total равен числу
+        элементов items, passed считает проверенные сдачи с success равным true, failed считает проверенные
+        сдачи с success равным false, pending считает сдачи без отчёта. Сумма passed, failed и pending
+        всегда равна total. Если сдач нет, возвращается 200, пустой items и нулевые счётчики, при этом
+        Analyze не вызывается. Код 404 здесь не бывает, потому что сущности задания нет. Если Analyze
+        недоступен, возвращается 503 целиком, частичных ответов нет.
+      parameters:
+        - name: latest_only
+          in: query
+          required: false
+          description: Оставить только последнюю сдачу каждого студента.
+          schema:
+            type: boolean
+            default: false
+      responses:
+        '200':
+          description: Сводка по заданию.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Summary'
+              example:
+                assignment_id: hw2-rest
+                total: 2
+                passed: 1
+                failed: 0
+                pending: 1
+                items:
+                  - submission_id: 0d5e7c9a-1f2b-4a83-b6c4-9e3d8a7f5b10
+                    student_id: petrova.ma
+                    submitted_at: '2026-12-20T10:17:42Z'
+                    status: analysis_pending
+                    success: null
+                    checks: null
+                  - submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                    student_id: ivanov.ia
+                    submitted_at: '2026-12-20T10:15:30Z'
+                    status: analyzed
+                    success: true
+                    checks:
+                      - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+                      - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+                      - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+                      - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+                      - {name: has_readme, passed: true, details: 'найден README.md'}
+                      - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+        '503':
+          $ref: '#/components/responses/AnalysisUnavailable'
+
+  /healthz:
+    get:
+      tags: [system]
+      operationId: healthz
+      summary: Проверка работоспособности
+      description: Сервис работает. Состояние Store и Analyze не проверяется.
+      responses:
+        '200':
+          description: Сервис работает.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+
+components:
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Идентификатор запроса для сквозных логов. Если не передан, Gateway создаёт его сам.
+      schema:
+        type: string
+    SubmissionId:
+      name: id
+      in: path
+      required: true
+      description: ID сдачи, канонический UUID со строчными буквами. Значение в другом формате даёт 404.
+      schema:
+        type: string
+      example: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+    AssignmentId:
+      name: assignment_id
+      in: path
+      required: true
+      description: ID задания. Значение, не подходящее под шаблон, даёт 400 validation_failed.
+      schema:
+        type: string
+        pattern: '^[A-Za-z0-9._-]{1,64}$'
+      example: hw2-rest
+
+  headers:
+    RequestId:
+      description: Идентификатор запроса, переданный клиентом или созданный Gateway.
+      schema:
+        type: string
+      example: 3f6a1c2e-9b47-4d08-a5e1-7c2b9d4f8a60
+
+  responses:
+    ValidationFailed:
+      description: Некорректный запрос, то есть поля, файл или query параметры.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: validation_failed
+              message: 'Поле student_id должно содержать от 1 до 128 символов.'
+    FileTooLarge:
+      description: Файл больше MAX_UPLOAD_BYTES (по умолчанию 10 MiB).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: file_too_large
+              message: 'Файл слишком большой. Максимальный размер 10 MiB.'
+    SubmissionNotFound:
+      description: Сдача не найдена, в том числе если ID не в формате UUID.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: submission_not_found
+              message: 'Сдача не найдена.'
+    AnalysisUnavailable:
+      description: Analyze недоступен.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: analysis_unavailable
+              message: 'Сервис проверки временно недоступен. Повторите попытку позже.'
+    InternalError:
+      description: Непредвиденная ошибка сервера, внутренние детали клиенту не отдаются.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: internal
+              message: 'Внутренняя ошибка сервера. Попробуйте позже.'
+
+  examples:
+    ReportGreen:
+      summary: Зелёный отчёт
+      value:
+        submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+        success: true
+        checks:
+          - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+          - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+          - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+          - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+          - {name: has_readme, passed: true, details: 'найден README.md'}
+          - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+        analyzed_at: '2026-12-20T10:15:31Z'
+    ReportRed:
+      summary: Красный отчёт для пустого файла
+      value:
+        submission_id: e2a6b0f4-8d17-4c35-9a72-1b4c6e8d0f93
+        success: false
+        checks:
+          - {name: non_empty_file, passed: false, details: 'файл пустой'}
+          - {name: valid_zip, passed: false, details: 'архив не открывается'}
+          - {name: safe_archive, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: has_sources, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: has_readme, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: readme_not_empty, passed: false, details: 'пропущено, архив не открыт'}
+        analyzed_at: '2026-12-20T10:20:01Z'
+
+  schemas:
+    Uuid:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+      description: Канонический UUID, буквы только строчные.
+      example: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+
+    Timestamp:
+      type: string
+      format: date-time
+      description: RFC 3339, всегда UTC (суффикс Z), дробная часть секунд допускается.
+      example: '2026-12-20T10:15:30Z'
+
+    Submission:
+      type: object
+      description: Неизменяемые факты о сдаче.
+      required: [id, student_id, assignment_id, artifact_id, filename, size_bytes, submitted_at]
+      properties:
+        id:
+          $ref: '#/components/schemas/Uuid'
+        student_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+          example: ivanov.ia
+        assignment_id:
+          type: string
+          pattern: '^[A-Za-z0-9._-]{1,64}$'
+          example: hw2-rest
+        artifact_id:
+          allOf:
+            - $ref: '#/components/schemas/Uuid'
+          description: ID файла в Store.
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Имя файла из multipart, нужно только для отображения.
+          example: hw2-ivanov.zip
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Размер файла в байтах, для пустого файла равен 0.
+          example: 48213
+        submitted_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    Check:
+      type: object
+      required: [name, passed, details]
+      properties:
+        name:
+          type: string
+          description: Идентификатор проверки. Его определяет Analyze, Gateway отдаёт его как есть.
+          example: has_readme
+        passed:
+          type: boolean
+        details:
+          type: string
+          description: Короткое пояснение на русском языке, для разбора программой не предназначено.
+          example: 'найден README.md'
+
+    Report:
+      type: object
+      description: Отчёт о проверке сдачи.
+      required: [submission_id, success, checks, analyzed_at]
+      properties:
+        submission_id:
+          $ref: '#/components/schemas/Uuid'
+        success:
+          type: boolean
+          description: Равен true, только если все проверки пройдены.
+        checks:
+          type: array
+          items:
+            $ref: '#/components/schemas/Check'
+        analyzed_at:
+          $ref: '#/components/schemas/Timestamp'
+
+    SubmissionWithReport:
+      type: object
+      required: [submission, report]
+      properties:
+        submission:
+          $ref: '#/components/schemas/Submission'
+        report:
+          $ref: '#/components/schemas/Report'
+
+    SummaryItem:
+      type: object
+      required: [submission_id, student_id, submitted_at, status, success, checks]
+      properties:
+        submission_id:
+          $ref: '#/components/schemas/Uuid'
+        student_id:
+          type: string
+          example: ivanov.ia
+        submitted_at:
+          $ref: '#/components/schemas/Timestamp'
+        status:
+          type: string
+          enum: [analyzed, analysis_pending]
+          description: Значение analyzed означает, что отчёт есть, analysis_pending означает, что отчёта нет.
+        success:
+          type: boolean
+          nullable: true
+          description: Итог проверки. Равен null при статусе analysis_pending, поле присутствует всегда.
+        checks:
+          type: array
+          nullable: true
+          description: Результаты проверок. Равны null при статусе analysis_pending, поле присутствует всегда.
+          items:
+            $ref: '#/components/schemas/Check'
+
+    Summary:
+      type: object
+      required: [assignment_id, total, passed, failed, pending, items]
+      properties:
+        assignment_id:
+          type: string
+          example: hw2-rest
+        total:
+          type: integer
+          minimum: 0
+          description: Число элементов items.
+        passed:
+          type: integer
+          minimum: 0
+          description: Проверенные сдачи с success равным true.
+        failed:
+          type: integer
+          minimum: 0
+          description: Проверенные сдачи с success равным false.
+        pending:
+          type: integer
+          minimum: 0
+          description: Сдачи без отчёта.
+        items:
+          type: array
+          description: Новые сдачи идут первыми. Если сдач нет, массив пустой.
+          items:
+            $ref: '#/components/schemas/SummaryItem'
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Стабильный идентификатор ошибки.
+              enum:
+                - validation_failed
+                - submission_not_found
+                - report_not_found
+                - file_too_large
+                - store_unavailable
+                - analysis_unavailable
+                - internal
+            message:
+              type: string
+              description: Понятное клиенту сообщение на русском языке.
+            details:
+              type: object
+              additionalProperties: true
+              description: Необязательные подробности.
+
+    StoreUnavailableError:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              enum: [store_unavailable]
+            message:
+              type: string
+            details:
+              type: object
+              additionalProperties: true
+
+    AnalysisPendingError:
+      type: object
+      description: Analyze недоступен после того, как сдача уже сохранена.
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, details]
+          properties:
+            code:
+              type: string
+              enum: [analysis_unavailable]
+            message:
+              type: string
+            details:
+              type: object
+              required: [submission_id, status]
+              properties:
+                submission_id:
+                  $ref: '#/components/schemas/Uuid'
+                status:
+                  type: string
+                  enum: [analysis_pending]

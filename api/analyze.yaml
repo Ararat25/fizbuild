@@ -1,0 +1,389 @@
+openapi: 3.0.3
+
+info:
+  title: ФизBuild Analyze API
+  version: 1.0.0
+  description: >-
+    Внутренний сервис проверки сдач. Он проверяет присланный архив, хранит и выдаёт отчёты. Про студентов,
+    задания и Store сервис ничего не знает, ключом отчёта служит submission_id, который создаёт Gateway.
+    Вызывается только из Gateway.
+
+
+    Проверка структурная. Чужой код не запускается, архив на диск не распаковывается. Все шесть проверок
+    выполняются всегда и в фиксированном порядке, success равен true, только если прошли все. Если архив
+    не открылся, зависящие от него проверки получают passed равный false и пояснение о пропуске.
+    Красный отчёт считается штатным результатом, а не ошибкой HTTP.
+
+
+    Ошибки возвращаются объектом error с полями code, message и details (необязательное). Используются коды
+    validation_failed (400), report_not_found (404), file_too_large (413) и internal (500). Для кода 500
+    сообщение общее, подробности пишутся только в лог. Код 400 возвращается, если запрос не multipart,
+    в нём нет части file, submission_id в PUT не является UUID или список submission_id в запросе пачки
+    некорректен.
+
+
+    Идентификатор submission_id это канонический UUID, буквы в нём только строчные. Пустой файл не считается
+    ошибкой, он принимается и получает красный отчёт. Лимит размера файла задаётся переменной
+    MAX_UPLOAD_BYTES (по умолчанию 10 MiB). Время указывается по RFC 3339 в UTC. Заголовок X-Request-ID
+    передаёт Gateway, сервис возвращает его в каждом ответе и создаёт свой, если заголовка нет.
+
+servers:
+  - url: http://localhost:8082
+    description: Локальный запуск
+
+tags:
+  - name: reports
+    description: Проверка файлов и отчёты
+  - name: system
+    description: Служебные эндпоинты
+
+paths:
+  /reports:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    get:
+      tags: [reports]
+      operationId: listReports
+      summary: Пачка отчётов
+      description: >-
+        Возвращает отчёты по списку submission_id, от 1 до 100 значений. Ненайденные ID пропускаются без
+        ошибки, порядок отчётов не определён. Если не найден ни один отчёт, возвращается 200 и пустой
+        массив reports. Повторяющиеся ID допустимы, отчёт возвращается один раз.
+      parameters:
+        - name: submission_id
+          in: query
+          required: true
+          description: >-
+            ID сдачи, параметр повторяется для каждого значения. Нужно от 1 до 100 значений, каждое
+            должно быть каноническим UUID, иначе возвращается 400 validation_failed.
+          style: form
+          explode: true
+          schema:
+            type: array
+            minItems: 1
+            maxItems: 100
+            items:
+              type: string
+              pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          example:
+            - 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+            - e2a6b0f4-8d17-4c35-9a72-1b4c6e8d0f93
+      responses:
+        '200':
+          description: Найденные отчёты.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReportList'
+              example:
+                reports:
+                  - submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+                    success: true
+                    checks:
+                      - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+                      - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+                      - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+                      - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+                      - {name: has_readme, passed: true, details: 'найден README.md'}
+                      - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+                    analyzed_at: '2026-12-20T10:15:31Z'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /reports/{submission_id}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/SubmissionId'
+    put:
+      tags: [reports]
+      operationId: putReport
+      summary: Проверить файл и создать или заменить отчёт
+      description: >-
+        Принимает файл, выполняет проверку и сохраняет отчёт под submission_id. Операция идемпотентна,
+        повторный PUT с тем же ID заменяет отчёт и обновляет analyzed_at. Код 200 возвращается и при
+        создании, и при замене, красный отчёт тоже возвращается с кодом 200. Если submission_id не является
+        UUID, возвращается 400 validation_failed, так как клиент создаёт ресурс, а не ищет существующий.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Архив для проверки, пустой файл допустим.
+      responses:
+        '200':
+          description: Проверка выполнена, отчёт сохранён.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              examples:
+                green:
+                  $ref: '#/components/examples/ReportGreen'
+                red:
+                  $ref: '#/components/examples/ReportRed'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '413':
+          $ref: '#/components/responses/FileTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    get:
+      tags: [reports]
+      operationId: getReport
+      summary: Получить отчёт
+      responses:
+        '200':
+          description: Отчёт найден.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+              examples:
+                green:
+                  $ref: '#/components/examples/ReportGreen'
+                red:
+                  $ref: '#/components/examples/ReportRed'
+        '404':
+          description: Отчёта нет, в том числе если submission_id не в формате UUID.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              example:
+                error:
+                  code: report_not_found
+                  message: 'Отчёт не найден.'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      tags: [system]
+      operationId: healthz
+      summary: Проверка работоспособности
+      description: Сервис работает.
+      responses:
+        '200':
+          description: Сервис работает.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+
+components:
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Идентификатор запроса для сквозных логов, его передаёт Gateway.
+      schema:
+        type: string
+    SubmissionId:
+      name: submission_id
+      in: path
+      required: true
+      description: ID сдачи, канонический UUID со строчными буквами. В другом формате GET даёт 404, а PUT даёт 400.
+      schema:
+        type: string
+      example: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+
+  headers:
+    RequestId:
+      description: Идентификатор запроса, переданный клиентом или созданный сервисом.
+      schema:
+        type: string
+      example: 3f6a1c2e-9b47-4d08-a5e1-7c2b9d4f8a60
+
+  responses:
+    ValidationFailed:
+      description: Некорректный запрос, то есть файл или submission_id.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: validation_failed
+              message: 'В запросе нет файла (поле file).'
+    FileTooLarge:
+      description: Файл больше MAX_UPLOAD_BYTES (по умолчанию 10 MiB).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: file_too_large
+              message: 'Файл слишком большой. Максимальный размер 10 MiB.'
+    InternalError:
+      description: Непредвиденная ошибка сервера, внутренние детали клиенту не отдаются.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: internal
+              message: 'Внутренняя ошибка сервера. Попробуйте позже.'
+
+  examples:
+    ReportGreen:
+      summary: Зелёный отчёт
+      value:
+        submission_id: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+        success: true
+        checks:
+          - {name: non_empty_file, passed: true, details: 'размер файла 48213 байт'}
+          - {name: valid_zip, passed: true, details: 'архив открыт, файлов 37'}
+          - {name: safe_archive, passed: true, details: 'небезопасных путей нет, записей 37'}
+          - {name: has_sources, passed: true, details: 'файлов с исходным кодом 21'}
+          - {name: has_readme, passed: true, details: 'найден README.md'}
+          - {name: readme_not_empty, passed: true, details: 'в README 1342 непробельных символа'}
+        analyzed_at: '2026-12-20T10:15:31Z'
+    ReportRed:
+      summary: Красный отчёт для пустого файла
+      value:
+        submission_id: e2a6b0f4-8d17-4c35-9a72-1b4c6e8d0f93
+        success: false
+        checks:
+          - {name: non_empty_file, passed: false, details: 'файл пустой'}
+          - {name: valid_zip, passed: false, details: 'архив не открывается'}
+          - {name: safe_archive, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: has_sources, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: has_readme, passed: false, details: 'пропущено, архив не открыт'}
+          - {name: readme_not_empty, passed: false, details: 'пропущено, архив не открыт'}
+        analyzed_at: '2026-12-20T10:20:01Z'
+
+  schemas:
+    Check:
+      type: object
+      required: [name, passed, details]
+      properties:
+        name:
+          type: string
+          enum:
+            - non_empty_file
+            - valid_zip
+            - safe_archive
+            - has_sources
+            - has_readme
+            - readme_not_empty
+          description: >-
+            Идентификатор проверки. Проверка non_empty_file проходит, если размер файла больше нуля.
+            Проверка valid_zip проходит, если файл открывается как zip и содержит хотя бы один файл, не каталог.
+            Проверка safe_archive проходит, если в архиве нет путей с двумя точками и абсолютных путей,
+            записей не больше 5000, а суммарный заявленный распакованный размер не больше 100 MiB.
+            Проверка has_sources проходит, если есть хотя бы один файл с расширением исходного кода.
+            Проверка has_readme проходит, если в корне архива или в каталоге первого уровня есть файл
+            README, README.md, README.txt или README.rst, регистр не важен.
+            Проверка readme_not_empty проходит, если в README не меньше 10 непробельных символов.
+          example: has_readme
+        passed:
+          type: boolean
+        details:
+          type: string
+          description: Короткое пояснение на русском языке, для разбора программой не предназначено.
+          example: 'найден README.md'
+
+    Report:
+      type: object
+      description: Отчёт о проверке сдачи.
+      required: [submission_id, success, checks, analyzed_at]
+      properties:
+        submission_id:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          description: Канонический UUID, буквы только строчные.
+          example: 7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63
+        success:
+          type: boolean
+          description: Равен true, только если все проверки пройдены.
+        checks:
+          type: array
+          minItems: 6
+          maxItems: 6
+          description: Ровно шесть проверок в порядке, в котором они описаны в Check.name.
+          items:
+            $ref: '#/components/schemas/Check'
+        analyzed_at:
+          type: string
+          format: date-time
+          description: RFC 3339, всегда UTC (суффикс Z), дробная часть секунд допускается.
+          example: '2026-12-20T10:15:31Z'
+
+    ReportList:
+      type: object
+      required: [reports]
+      properties:
+        reports:
+          type: array
+          items:
+            $ref: '#/components/schemas/Report'
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Стабильный идентификатор ошибки.
+              enum:
+                - validation_failed
+                - report_not_found
+                - file_too_large
+                - internal
+            message:
+              type: string
+              description: Понятное клиенту сообщение на русском языке.
+            details:
+              type: object
+              additionalProperties: true
+              description: Необязательные подробности.

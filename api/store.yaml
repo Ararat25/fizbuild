@@ -1,0 +1,272 @@
+openapi: 3.0.3
+
+info:
+  title: ФизBuild Store API
+  version: 1.0.0
+  description: >-
+    Внутренний сервис хранения файлов. Он отвечает только за хранение и выдачу байтов по ID и ничего не знает
+    про студентов, задания и проверку. Вызывается только из Gateway.
+
+
+    Ошибки возвращаются объектом error с полями code, message и details (необязательное). Используются коды
+    validation_failed (400), artifact_not_found (404), file_too_large (413) и internal (500). Для кода 500
+    сообщение общее, подробности пишутся только в лог.
+
+
+    ID артефакта создаёт Store. Это канонический UUID, буквы в нём только строчные. Значение в пути
+    в другом формате отвергается с кодом 404 до обращения к диску, так закрывается path traversal.
+
+
+    Пустой файл не считается ошибкой, он сохраняется с size_bytes равным 0 и sha256
+    e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855. Лимит размера файла задаётся
+    переменной MAX_UPLOAD_BYTES (по умолчанию 10 MiB). Заголовок X-Request-ID передаёт Gateway,
+    сервис возвращает его в каждом ответе и создаёт свой, если заголовка нет.
+
+servers:
+  - url: http://localhost:8081
+    description: Локальный запуск
+
+tags:
+  - name: artifacts
+    description: Хранение и выдача файлов
+  - name: system
+    description: Служебные эндпоинты
+
+paths:
+  /artifacts:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+    post:
+      tags: [artifacts]
+      operationId: saveArtifact
+      summary: Сохранить файл
+      description: >-
+        Сохраняет файл под новым ID. Запись на диск потоковая и атомарная, size_bytes и sha256 считаются
+        на лету. Имя файла из multipart игнорируется.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+                  description: Содержимое файла, пустой файл допустим.
+      responses:
+        '201':
+          description: Файл сохранён.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Artifact'
+              example:
+                id: c4f1a8d2-6b3e-4d79-8a15-2e9f0b7c3d41
+                size_bytes: 48213
+                sha256: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '413':
+          $ref: '#/components/responses/FileTooLarge'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /artifacts/{id}:
+    parameters:
+      - $ref: '#/components/parameters/RequestId'
+      - $ref: '#/components/parameters/ArtifactId'
+    get:
+      tags: [artifacts]
+      operationId: getArtifact
+      summary: Получить файл
+      description: Отдаёт сохранённые байты без изменений.
+      responses:
+        '200':
+          description: Содержимое файла.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+    delete:
+      tags: [artifacts]
+      operationId: deleteArtifact
+      summary: Удалить файл
+      description: >-
+        Нужен Gateway для компенсации, например когда сдачу не удалось записать в реестр.
+        Для несуществующего артефакта возвращается 404, Gateway считает это успехом.
+      responses:
+        '204':
+          description: Файл удалён.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+        '404':
+          $ref: '#/components/responses/ArtifactNotFound'
+        '500':
+          $ref: '#/components/responses/InternalError'
+
+  /healthz:
+    get:
+      tags: [system]
+      operationId: healthz
+      summary: Проверка работоспособности
+      description: Сервис работает.
+      responses:
+        '200':
+          description: Сервис работает.
+          headers:
+            X-Request-ID:
+              $ref: '#/components/headers/RequestId'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+              example:
+                status: ok
+
+components:
+  parameters:
+    RequestId:
+      name: X-Request-ID
+      in: header
+      required: false
+      description: Идентификатор запроса для сквозных логов, его передаёт Gateway.
+      schema:
+        type: string
+    ArtifactId:
+      name: id
+      in: path
+      required: true
+      description: ID артефакта, канонический UUID со строчными буквами. Значение в другом формате даёт 404.
+      schema:
+        type: string
+      example: c4f1a8d2-6b3e-4d79-8a15-2e9f0b7c3d41
+
+  headers:
+    RequestId:
+      description: Идентификатор запроса, переданный клиентом или созданный сервисом.
+      schema:
+        type: string
+      example: 3f6a1c2e-9b47-4d08-a5e1-7c2b9d4f8a60
+
+  responses:
+    ValidationFailed:
+      description: Запрос не multipart или в нём нет части file.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: validation_failed
+              message: 'В запросе нет файла (поле file).'
+    FileTooLarge:
+      description: Файл больше MAX_UPLOAD_BYTES (по умолчанию 10 MiB).
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: file_too_large
+              message: 'Файл слишком большой. Максимальный размер 10 MiB.'
+    ArtifactNotFound:
+      description: Артефакта нет, в том числе если ID не в формате UUID.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: artifact_not_found
+              message: 'Файл не найден.'
+    InternalError:
+      description: Непредвиденная ошибка сервера, внутренние детали клиенту не отдаются.
+      headers:
+        X-Request-ID:
+          $ref: '#/components/headers/RequestId'
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          example:
+            error:
+              code: internal
+              message: 'Внутренняя ошибка сервера. Попробуйте позже.'
+
+  schemas:
+    Artifact:
+      type: object
+      required: [id, size_bytes, sha256]
+      properties:
+        id:
+          type: string
+          format: uuid
+          pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          description: Канонический UUID, буквы только строчные.
+          example: c4f1a8d2-6b3e-4d79-8a15-2e9f0b7c3d41
+        size_bytes:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Размер сохранённого файла в байтах.
+          example: 48213
+        sha256:
+          type: string
+          pattern: '^[0-9a-f]{64}$'
+          description: SHA-256 содержимого, шестнадцатеричная строка в нижнем регистре.
+          example: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+
+    Health:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ok]
+
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code:
+              type: string
+              description: Стабильный идентификатор ошибки.
+              enum:
+                - validation_failed
+                - artifact_not_found
+                - file_too_large
+                - internal
+            message:
+              type: string
+              description: Понятное клиенту сообщение на русском языке.
+            details:
+              type: object
+              additionalProperties: true
+              description: Необязательные подробности.
