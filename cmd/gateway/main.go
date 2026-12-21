@@ -64,7 +64,8 @@ func run() error {
 	retry := usecase.NewRetryAnalysis(submissions, files, analyzer)
 	getSubmission := usecase.NewGetSubmission(submissions)
 	getReport := usecase.NewGetReport(submissions, analyzer)
-	gatewayAPI := gatewayhttp.New(submit, retry, getSubmission, getReport, cfg.maxUploadBytes, logger)
+	summary := usecase.NewAssignmentSummary(submissions, analyzer)
+	gatewayAPI := gatewayhttp.New(submit, retry, getSubmission, getReport, summary, cfg.maxUploadBytes, logger)
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", httpx.Healthz(logger))
