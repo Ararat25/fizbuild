@@ -79,7 +79,7 @@ func run() error {
 		Write:      15 * time.Second,
 		Idle:       60 * time.Second,
 	})
-	if  err != nil {
+	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
 

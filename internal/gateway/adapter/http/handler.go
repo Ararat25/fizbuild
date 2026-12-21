@@ -41,6 +41,7 @@ func New(submit usecase.SubmitWork, retry usecase.RetryAnalysis, getSubmission u
 }
 
 func (h *Handler) Register(mux *nethttp.ServeMux) {
+	mux.HandleFunc("GET /{$}", h.serveUI)
 	mux.HandleFunc("POST /submissions", h.postSubmission)
 	mux.HandleFunc("GET /submissions/{id}", h.getSubmissionByID)
 	mux.HandleFunc("GET /submissions/{id}/report", h.getSubmissionReport)
