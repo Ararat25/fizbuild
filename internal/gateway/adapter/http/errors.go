@@ -17,6 +17,7 @@ func isTooLarge(err error) bool {
 func (h *Handler) writeError(w nethttp.ResponseWriter, r *nethttp.Request, err error) {
 	var pending *domain.AnalysisPendingError
 	requestID := httpx.RequestIDFromContext(r.Context())
+
 	switch {
 	case isTooLarge(err):
 		h.writeTooLargeError(w, r)

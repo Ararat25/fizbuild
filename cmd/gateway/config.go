@@ -49,6 +49,7 @@ func loadConfig() (config, error) {
 	if cfg.analyzeTimeout <= 0 {
 		return config{}, fmt.Errorf("ANALYZE_TIMEOUT must be positive")
 	}
+
 	return cfg, nil
 }
 
@@ -64,6 +65,7 @@ func envDuration(key string, fallback time.Duration) (time.Duration, error) {
 	if value == "" {
 		return fallback, nil
 	}
+
 	parsed, err := time.ParseDuration(value)
 	if err != nil {
 		return 0, fmt.Errorf("parse %s: %w", key, err)
@@ -76,6 +78,7 @@ func envInt64(key string, fallback int64) (int64, error) {
 	if value == "" {
 		return fallback, nil
 	}
+
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("parse %s: %w", key, err)

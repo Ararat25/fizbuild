@@ -38,6 +38,7 @@ func (a *Analyze) Analyze(ctx context.Context, submissionID string, data []byte)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("build analyze request: %w", err)
 	}
+
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("analyze submission %q: %w", submissionID, errors.Join(domain.ErrAnalysisUnavailable, err))
@@ -62,6 +63,7 @@ func (a *Analyze) Report(ctx context.Context, submissionID string) (domain.Repor
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("build report request: %w", err)
 	}
+
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("get report %q: %w", submissionID, errors.Join(domain.ErrAnalysisUnavailable, err))
@@ -82,6 +84,7 @@ func (a *Analyze) Report(ctx context.Context, submissionID string) (domain.Repor
 
 func (a *Analyze) Reports(ctx context.Context, submissionIDs []string) (map[string]domain.Report, error) {
 	result := make(map[string]domain.Report, len(submissionIDs))
+
 	for start := 0; start < len(submissionIDs); start += reportsBatchSize {
 		end := min(start+reportsBatchSize, len(submissionIDs))
 		batch, err := a.reportsBatch(ctx, submissionIDs[start:end])
@@ -92,6 +95,7 @@ func (a *Analyze) Reports(ctx context.Context, submissionIDs []string) (map[stri
 			result[report.SubmissionID] = report
 		}
 	}
+
 	return result, nil
 }
 
@@ -100,11 +104,13 @@ func (a *Analyze) reportsBatch(ctx context.Context, submissionIDs []string) ([]d
 	for _, id := range submissionIDs {
 		values.Add("submission_id", id)
 	}
+
 	target := a.baseURL + "/reports?" + values.Encode()
 	req, err := newRequest(ctx, http.MethodGet, target)
 	if err != nil {
 		return nil, fmt.Errorf("build reports request: %w", err)
 	}
+
 	resp, err := a.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("get reports batch: %w", errors.Join(domain.ErrAnalysisUnavailable, err))
@@ -117,6 +123,7 @@ func (a *Analyze) reportsBatch(ctx context.Context, submissionIDs []string) ([]d
 		if err := json.NewDecoder(resp.Body).Decode(&body); err != nil {
 			return nil, fmt.Errorf("decode reports response: %w", errors.Join(domain.ErrAnalysisUnavailable, err))
 		}
+
 		reports := make([]domain.Report, 0, len(body.Reports))
 		for _, item := range body.Reports {
 			reports = append(reports, item.toDomain())
@@ -163,6 +170,7 @@ func (r reportResponse) toDomain() domain.Report {
 			Details: check.Details,
 		})
 	}
+
 	return domain.Report{
 		SubmissionID: r.SubmissionID,
 		Success:      r.Success,

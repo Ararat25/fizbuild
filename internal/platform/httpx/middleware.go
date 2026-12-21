@@ -19,6 +19,7 @@ func RequestID(next http.Handler) http.Handler {
 		if id == "" {
 			id = ids.Generator{}.NewID()
 		}
+
 		w.Header().Set("X-Request-ID", id)
 		ctx := context.WithValue(r.Context(), requestIDKey{}, id)
 		next.ServeHTTP(w, r.WithContext(ctx))
@@ -62,7 +63,9 @@ func AccessLog(logger *slog.Logger) func(http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			start := time.Now()
 			sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
+
 			next.ServeHTTP(sw, r)
+
 			logger.Info("http request",
 				"method", r.Method,
 				"path", r.URL.Path,
@@ -83,18 +86,22 @@ func Recover(logger *slog.Logger) func(http.Handler) http.Handler {
 				if rec == nil {
 					return
 				}
+
 				logger.Error("panic recovered",
 					"request_id", RequestIDFromContext(r.Context()),
 					"panic", rec,
 					"stack", string(debug.Stack()),
 				)
+
 				if sw, ok := w.(*statusWriter); ok && sw.Written() {
 					return
 				}
+
 				if err := WriteError(w, http.StatusInternalServerError, "internal", "Внутренняя ошибка сервера. Попробуйте позже.", nil); err != nil {
 					logger.Error("write panic response", "request_id", RequestIDFromContext(r.Context()), "err", err)
 				}
 			}()
+
 			next.ServeHTTP(w, r)
 		})
 	}

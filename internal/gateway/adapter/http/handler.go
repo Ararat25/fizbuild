@@ -75,6 +75,7 @@ func (h *Handler) postSubmission(w nethttp.ResponseWriter, r *nethttp.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+
 	w.Header().Set("Location", "/submissions/"+submission.ID)
 	h.writeJSON(w, r, nethttp.StatusCreated, submissionWithReportResponse{
 		Submission: newSubmissionResponse(submission),
@@ -115,11 +116,13 @@ func (h *Handler) getAssignmentSummary(w nethttp.ResponseWriter, r *nethttp.Requ
 		h.writeValidationError(w, r, "Параметр latest_only должен быть true или false.")
 		return
 	}
+
 	summary, err := h.summary.Execute(r.Context(), r.PathValue("assignment_id"), latestOnly)
 	if err != nil {
 		h.writeError(w, r, err)
 		return
 	}
+
 	h.writeJSON(w, r, nethttp.StatusOK, newSummaryResponse(summary))
 }
 
@@ -128,6 +131,7 @@ func parseLatestOnly(rawQuery string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+
 	params := values["latest_only"]
 	if len(params) == 0 {
 		return false, nil
@@ -135,6 +139,7 @@ func parseLatestOnly(rawQuery string) (bool, error) {
 	if len(params) > 1 {
 		return false, errors.New("latest_only must be specified once")
 	}
+
 	switch params[0] {
 	case "true":
 		return true, nil
@@ -175,6 +180,7 @@ func (h *Handler) parseSubmitForm(w nethttp.ResponseWriter, r *nethttp.Request) 
 	var form submitForm
 	studentSeen := false
 	assignmentSeen := false
+
 	for {
 		part, err := reader.NextPart()
 		if errors.Is(err, io.EOF) {
@@ -192,6 +198,7 @@ func (h *Handler) parseSubmitForm(w nethttp.ResponseWriter, r *nethttp.Request) 
 			h.logger.Warn("close multipart part", "request_id", httpx.RequestIDFromContext(r.Context()), "err", closeErr)
 		}
 	}
+
 	if !form.fileSeen {
 		return submitForm{}, validationError("В запросе нет файла (поле file).")
 	}
@@ -205,6 +212,7 @@ func (h *Handler) readSubmitPart(w nethttp.ResponseWriter, part *multipart.Part,
 			_, err := io.Copy(io.Discard, part)
 			return err
 		}
+
 		*studentSeen = true
 		value, err := io.ReadAll(part)
 		if err != nil {
@@ -216,6 +224,7 @@ func (h *Handler) readSubmitPart(w nethttp.ResponseWriter, part *multipart.Part,
 			_, err := io.Copy(io.Discard, part)
 			return err
 		}
+
 		*assignmentSeen = true
 		value, err := io.ReadAll(part)
 		if err != nil {
@@ -227,6 +236,7 @@ func (h *Handler) readSubmitPart(w nethttp.ResponseWriter, part *multipart.Part,
 			_, err := io.Copy(io.Discard, part)
 			return err
 		}
+
 		form.fileSeen = true
 		form.filename = sanitizeFilename(part.FileName())
 		data, err := io.ReadAll(nethttp.MaxBytesReader(w, part, h.max))
@@ -258,10 +268,12 @@ func sanitizeFilename(name string) string {
 	if base == "" || base == "." || base == string(filepath.Separator) {
 		base = "file"
 	}
+
 	runes := []rune(base)
 	const maxRunes = 255
 	if len(runes) > maxRunes {
 		return string(runes[:maxRunes])
 	}
+
 	return base
 }

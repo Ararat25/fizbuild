@@ -21,12 +21,15 @@ func (uc GetReport) Execute(ctx context.Context, submissionID string) (domain.Re
 	if !domain.IsValidSubmissionID(submissionID) {
 		return domain.Report{}, fmt.Errorf("get report: %w", domain.ErrSubmissionNotFound)
 	}
+
 	if _, err := uc.submissions.Get(ctx, submissionID); err != nil {
 		return domain.Report{}, fmt.Errorf("get submission: %w", err)
 	}
+
 	report, err := uc.analyzer.Report(ctx, submissionID)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("get report: %w", err)
 	}
+
 	return report, nil
 }

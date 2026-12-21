@@ -42,6 +42,7 @@ func (r *Repository) Create(ctx context.Context, submission domain.Submission) e
 	if err != nil {
 		return fmt.Errorf("create submission %q: %w", submission.ID, err)
 	}
+
 	return nil
 }
 
@@ -57,6 +58,7 @@ func (r *Repository) Get(ctx context.Context, id string) (domain.Submission, err
 		}
 		return domain.Submission{}, fmt.Errorf("get submission %q: %w", id, err)
 	}
+
 	return submission, nil
 }
 
@@ -79,9 +81,11 @@ func (r *Repository) ListByAssignment(ctx context.Context, assignmentID string) 
 		}
 		submissions = append(submissions, submission)
 	}
+
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate submissions: %w", err)
 	}
+
 	return submissions, nil
 }
 
@@ -94,6 +98,7 @@ func scanSubmission(row scanner) (domain.Submission, error) {
 		submission  domain.Submission
 		submittedAt string
 	)
+
 	if err := row.Scan(
 		&submission.ID,
 		&submission.StudentID,
@@ -105,10 +110,12 @@ func scanSubmission(row scanner) (domain.Submission, error) {
 	); err != nil {
 		return domain.Submission{}, err
 	}
+
 	parsed, err := time.Parse(time.RFC3339Nano, submittedAt)
 	if err != nil {
 		return domain.Submission{}, fmt.Errorf("parse submitted_at for %q: %w", submission.ID, err)
 	}
+
 	submission.SubmittedAt = parsed.UTC()
 	return submission, nil
 }

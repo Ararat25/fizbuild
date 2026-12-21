@@ -35,6 +35,7 @@ func (s *Store) Save(ctx context.Context, data []byte) (domain.Artifact, error) 
 	if err != nil {
 		return domain.Artifact{}, fmt.Errorf("build save artifact request: %w", err)
 	}
+
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return domain.Artifact{}, fmt.Errorf("save artifact: %w", errors.Join(domain.ErrStoreUnavailable, err))
@@ -63,6 +64,7 @@ func (s *Store) Fetch(ctx context.Context, artifactID string) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("build fetch artifact request: %w", err)
 	}
+
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("fetch artifact %q: %w", artifactID, errors.Join(domain.ErrStoreUnavailable, err))
@@ -91,6 +93,7 @@ func (s *Store) Delete(ctx context.Context, artifactID string) error {
 	if err != nil {
 		return fmt.Errorf("build delete artifact request: %w", err)
 	}
+
 	resp, err := s.client.Do(req)
 	if err != nil {
 		return fmt.Errorf("delete artifact %q: %w", artifactID, errors.Join(domain.ErrStoreUnavailable, err))

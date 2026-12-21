@@ -28,6 +28,7 @@ func loadConfig() (config, error) {
 	if cfg.maxUploadBytes <= 0 {
 		return config{}, fmt.Errorf("MAX_UPLOAD_BYTES must be positive")
 	}
+
 	return cfg, nil
 }
 
@@ -43,6 +44,7 @@ func envInt64(key string, fallback int64) (int64, error) {
 	if value == "" {
 		return fallback, nil
 	}
+
 	parsed, err := strconv.ParseInt(value, 10, 64)
 	if err != nil {
 		return 0, fmt.Errorf("parse %s: %w", key, err)

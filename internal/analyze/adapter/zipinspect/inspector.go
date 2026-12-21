@@ -28,6 +28,7 @@ func (Inspector) Inspect(data []byte) (domain.Listing, error) {
 		Opened:  true,
 		Entries: make([]domain.Entry, 0, len(reader.File)),
 	}
+
 	for _, file := range reader.File {
 		normalized := strings.ReplaceAll(file.Name, "\\", "/")
 		if file.FileInfo().IsDir() || strings.HasSuffix(normalized, "/") {
@@ -40,6 +41,7 @@ func (Inspector) Inspect(data []byte) (domain.Listing, error) {
 			Name: file.Name,
 			Size: int64(file.UncompressedSize64),
 		})
+
 		if listing.ReadmeName == "" && domain.IsReadmePath(file.Name) {
 			content, err := readReadme(file)
 			if err != nil {
@@ -49,6 +51,7 @@ func (Inspector) Inspect(data []byte) (domain.Listing, error) {
 			listing.ReadmeContent = content
 		}
 	}
+
 	return listing, nil
 }
 
@@ -65,6 +68,7 @@ func readReadme(file *zip.File) (string, error) {
 	if err != nil {
 		return "", err
 	}
+
 	data, readErr := io.ReadAll(io.LimitReader(rc, domain.ReadmeLimitBytes))
 	closeErr := rc.Close()
 	if readErr != nil {
@@ -73,5 +77,6 @@ func readReadme(file *zip.File) (string, error) {
 	if closeErr != nil {
 		return "", closeErr
 	}
+
 	return string(data), nil
 }

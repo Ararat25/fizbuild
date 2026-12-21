@@ -43,6 +43,7 @@ func run() error {
 	if err := os.MkdirAll(filepath.Dir(cfg.dbPath), 0o755); err != nil {
 		return fmt.Errorf("create db dir: %w", err)
 	}
+
 	db, err := sqlitex.Open(cfg.dbPath)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
@@ -57,6 +58,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init submissions: %w", err)
 	}
+
 	files := client.NewStore(cfg.storeURL, cfg.storeTimeout, logger)
 	analyzer := client.NewAnalyze(cfg.analyzeURL, cfg.analyzeTimeout, logger)
 
@@ -76,14 +78,17 @@ func run() error {
 	defer stop()
 
 	logger.Info("server starting", "addr", cfg.addr)
-	if err := httpx.Serve(ctx, cfg.addr, handler, httpx.Timeouts{
+
+	err = httpx.Serve(ctx, cfg.addr, handler, httpx.Timeouts{
 		ReadHeader: 5 * time.Second,
 		Read:       10 * time.Second,
 		Write:      cfg.storeTimeout + cfg.analyzeTimeout + 15*time.Second,
 		Idle:       60 * time.Second,
-	}); err != nil {
+	})
+	if err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
+
 	logger.Info("server stopped")
 	return nil
 }

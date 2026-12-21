@@ -26,6 +26,7 @@ func newFileRequest(ctx context.Context, method, targetURL string, data []byte) 
 	if err := writer.Close(); err != nil {
 		return nil, err
 	}
+
 	req, err := http.NewRequestWithContext(ctx, method, targetURL, &body)
 	if err != nil {
 		return nil, err

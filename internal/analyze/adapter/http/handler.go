@@ -78,6 +78,7 @@ func (h *Handler) putReport(w nethttp.ResponseWriter, r *nethttp.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+
 	h.writeJSON(w, r, nethttp.StatusOK, newReportResponse(report))
 }
 
@@ -87,6 +88,7 @@ func (h *Handler) getReport(w nethttp.ResponseWriter, r *nethttp.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+
 	h.writeJSON(w, r, nethttp.StatusOK, newReportResponse(report))
 }
 
@@ -100,6 +102,7 @@ func (h *Handler) listReports(w nethttp.ResponseWriter, r *nethttp.Request) {
 	for _, report := range reports {
 		response.Reports = append(response.Reports, newReportResponse(report))
 	}
+
 	h.writeJSON(w, r, nethttp.StatusOK, response)
 }
 

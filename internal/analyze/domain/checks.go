@@ -18,6 +18,7 @@ func Evaluate(fileSize int64, listing Listing) ([]CheckResult, bool) {
 		checkHasReadme(listing),
 		checkReadmeNotEmpty(listing),
 	}
+
 	success := true
 	for _, check := range checks {
 		if !check.Passed {
@@ -25,6 +26,7 @@ func Evaluate(fileSize int64, listing Listing) ([]CheckResult, bool) {
 			break
 		}
 	}
+
 	return checks, success
 }
 
@@ -46,6 +48,7 @@ func checkValidZip(listing Listing) CheckResult {
 	if len(listing.Entries) == 0 {
 		return CheckResult{Name: CheckValidZip, Passed: false, Details: "в архиве нет файлов"}
 	}
+
 	return CheckResult{Name: CheckValidZip, Passed: true, Details: fmt.Sprintf("архив открыт, файлов: %d", len(listing.Entries))}
 }
 
@@ -53,11 +56,13 @@ func checkSafeArchive(listing Listing) CheckResult {
 	if !listing.Opened {
 		return skipped(CheckSafeArchive)
 	}
+
 	for _, entry := range listing.Entries {
 		if isUnsafePath(entry.Name) {
 			return CheckResult{Name: CheckSafeArchive, Passed: false, Details: fmt.Sprintf("небезопасный путь: %s", entry.Name)}
 		}
 	}
+
 	if len(listing.Entries) > MaxArchiveEntries {
 		return CheckResult{
 			Name:    CheckSafeArchive,
@@ -65,6 +70,7 @@ func checkSafeArchive(listing Listing) CheckResult {
 			Details: fmt.Sprintf("записей: %d, максимум %d", len(listing.Entries), MaxArchiveEntries),
 		}
 	}
+
 	var total int64
 	for _, entry := range listing.Entries {
 		if entry.Size < 0 || entry.Size > MaxArchiveUncompressedBytes || total > MaxArchiveUncompressedBytes-entry.Size {
@@ -76,6 +82,7 @@ func checkSafeArchive(listing Listing) CheckResult {
 		}
 		total += entry.Size
 	}
+
 	return CheckResult{
 		Name:    CheckSafeArchive,
 		Passed:  true,
@@ -100,15 +107,18 @@ func checkHasSources(listing Listing) CheckResult {
 	if !listing.Opened {
 		return skipped(CheckHasSources)
 	}
+
 	count := 0
 	for _, entry := range listing.Entries {
 		if isSourceFile(entry.Name) {
 			count++
 		}
 	}
+
 	if count == 0 {
 		return CheckResult{Name: CheckHasSources, Passed: false, Details: "файлов с исходным кодом не найдено"}
 	}
+
 	return CheckResult{Name: CheckHasSources, Passed: true, Details: fmt.Sprintf("файлов с исходным кодом: %d", count)}
 }
 
@@ -134,12 +144,14 @@ func checkReadmeNotEmpty(listing Listing) CheckResult {
 	if listing.ReadmeName == "" {
 		return CheckResult{Name: CheckReadmeNotEmpty, Passed: false, Details: "README не найден"}
 	}
+
 	count := 0
 	for _, r := range listing.ReadmeContent {
 		if !unicode.IsSpace(r) {
 			count++
 		}
 	}
+
 	if count < MinReadmeNonWhitespace {
 		return CheckResult{
 			Name:    CheckReadmeNotEmpty,
@@ -147,5 +159,6 @@ func checkReadmeNotEmpty(listing Listing) CheckResult {
 			Details: fmt.Sprintf("в README непробельных символов: %d, нужно не меньше %d", count, MinReadmeNonWhitespace),
 		}
 	}
+
 	return CheckResult{Name: CheckReadmeNotEmpty, Passed: true, Details: fmt.Sprintf("в README %d непробельных символов", count)}
 }

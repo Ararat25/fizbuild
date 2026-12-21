@@ -21,9 +21,11 @@ func (uc OpenArtifact) Execute(ctx context.Context, id string) (io.ReadCloser, e
 	if !domain.IsValidArtifactID(id) {
 		return nil, fmt.Errorf("artifact %q: %w", id, domain.ErrArtifactNotFound)
 	}
+
 	rc, err := uc.blobs.Open(ctx, id)
 	if err != nil {
 		return nil, fmt.Errorf("open artifact %q: %w", id, err)
 	}
+
 	return rc, nil
 }
