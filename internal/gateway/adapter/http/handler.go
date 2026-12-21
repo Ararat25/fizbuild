@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"mime/multipart"
 	nethttp "net/http"
+	"net/url"
 	"path/filepath"
 
 	"github.com/Ararat25/fizbuild/internal/gateway/usecase"
@@ -22,16 +23,18 @@ type Handler struct {
 	retry         usecase.RetryAnalysis
 	getSubmission usecase.GetSubmission
 	getReport     usecase.GetReport
+	summary       usecase.AssignmentSummary
 	max           int64
 	logger        *slog.Logger
 }
 
-func New(submit usecase.SubmitWork, retry usecase.RetryAnalysis, getSubmission usecase.GetSubmission, getReport usecase.GetReport, maxUploadBytes int64, logger *slog.Logger) *Handler {
+func New(submit usecase.SubmitWork, retry usecase.RetryAnalysis, getSubmission usecase.GetSubmission, getReport usecase.GetReport, summary usecase.AssignmentSummary, maxUploadBytes int64, logger *slog.Logger) *Handler {
 	return &Handler{
 		submit:        submit,
 		retry:         retry,
 		getSubmission: getSubmission,
 		getReport:     getReport,
+		summary:       summary,
 		max:           maxUploadBytes,
 		logger:        logger,
 	}
@@ -42,6 +45,7 @@ func (h *Handler) Register(mux *nethttp.ServeMux) {
 	mux.HandleFunc("GET /submissions/{id}", h.getSubmissionByID)
 	mux.HandleFunc("GET /submissions/{id}/report", h.getSubmissionReport)
 	mux.HandleFunc("POST /submissions/{id}/analysis", h.retryAnalysis)
+	mux.HandleFunc("GET /assignments/{assignment_id}/reports", h.getAssignmentSummary)
 }
 
 func (h *Handler) postSubmission(w nethttp.ResponseWriter, r *nethttp.Request) {
@@ -103,6 +107,42 @@ func (h *Handler) retryAnalysis(w nethttp.ResponseWriter, r *nethttp.Request) {
 		return
 	}
 	h.writeJSON(w, r, nethttp.StatusOK, newReportResponse(report))
+}
+
+func (h *Handler) getAssignmentSummary(w nethttp.ResponseWriter, r *nethttp.Request) {
+	latestOnly, err := parseLatestOnly(r.URL.RawQuery)
+	if err != nil {
+		h.writeValidationError(w, r, "Параметр latest_only должен быть true или false.")
+		return
+	}
+	summary, err := h.summary.Execute(r.Context(), r.PathValue("assignment_id"), latestOnly)
+	if err != nil {
+		h.writeError(w, r, err)
+		return
+	}
+	h.writeJSON(w, r, nethttp.StatusOK, newSummaryResponse(summary))
+}
+
+func parseLatestOnly(rawQuery string) (bool, error) {
+	values, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return false, err
+	}
+	params := values["latest_only"]
+	if len(params) == 0 {
+		return false, nil
+	}
+	if len(params) > 1 {
+		return false, errors.New("latest_only must be specified once")
+	}
+	switch params[0] {
+	case "true":
+		return true, nil
+	case "false":
+		return false, nil
+	default:
+		return false, errors.New("latest_only must be true or false")
+	}
 }
 
 type submitForm struct {

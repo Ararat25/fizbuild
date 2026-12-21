@@ -665,7 +665,8 @@ func newTestHandler(t *testing.T, max int64) (*Handler, *fakeFileStore, *fakeSub
 	retry := usecase.NewRetryAnalysis(repo, files, analyzer)
 	getSubmission := usecase.NewGetSubmission(repo)
 	getReport := usecase.NewGetReport(repo, analyzer)
-	return New(submit, retry, getSubmission, getReport, max, logger), files, repo, analyzer, logs
+	summary := usecase.NewAssignmentSummary(repo, analyzer)
+	return New(submit, retry, getSubmission, getReport, summary, max, logger), files, repo, analyzer, logs
 }
 
 func serve(h *Handler, req *nethttp.Request) *httptest.ResponseRecorder {
@@ -740,13 +741,16 @@ func (f *fakeFileStore) Delete(ctx context.Context, artifactID string) error {
 }
 
 type fakeSubmissionRepository struct {
-	items       map[string]domain.Submission
-	createErr   error
-	getErr      error
-	listErr     error
-	lastCreated domain.Submission
-	createCalls int
-	getCalls    int
+	items                map[string]domain.Submission
+	createErr            error
+	getErr               error
+	listErr              error
+	listResult           []domain.Submission
+	lastCreated          domain.Submission
+	createCalls          int
+	getCalls             int
+	listCalls            int
+	lastListAssignmentID string
 }
 
 func newFakeSubmissionRepository() *fakeSubmissionRepository {
@@ -776,8 +780,13 @@ func (f *fakeSubmissionRepository) Get(_ context.Context, id string) (domain.Sub
 }
 
 func (f *fakeSubmissionRepository) ListByAssignment(_ context.Context, assignmentID string) ([]domain.Submission, error) {
+	f.listCalls++
+	f.lastListAssignmentID = assignmentID
 	if f.listErr != nil {
 		return nil, f.listErr
+	}
+	if f.listResult != nil {
+		return f.listResult, nil
 	}
 	var result []domain.Submission
 	for _, submission := range f.items {
@@ -799,6 +808,8 @@ type fakeAnalyzer struct {
 	reportCalls      int
 	reportsResult    map[string]domain.Report
 	reportsErr       error
+	reportsCalls     int
+	lastReportsIDs   []string
 }
 
 func (f *fakeAnalyzer) Analyze(_ context.Context, submissionID string, data []byte) (domain.Report, error) {
@@ -821,6 +832,8 @@ func (f *fakeAnalyzer) Report(_ context.Context, submissionID string) (domain.Re
 }
 
 func (f *fakeAnalyzer) Reports(_ context.Context, submissionIDs []string) (map[string]domain.Report, error) {
+	f.reportsCalls++
+	f.lastReportsIDs = append([]string(nil), submissionIDs...)
 	if f.reportsErr != nil {
 		return nil, f.reportsErr
 	}
