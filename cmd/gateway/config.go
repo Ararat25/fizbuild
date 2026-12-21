@@ -40,6 +40,15 @@ func loadConfig() (config, error) {
 	if cfg.maxUploadBytes, err = envInt64("MAX_UPLOAD_BYTES", cfg.maxUploadBytes); err != nil {
 		return config{}, err
 	}
+	if cfg.maxUploadBytes <= 0 {
+		return config{}, fmt.Errorf("MAX_UPLOAD_BYTES must be positive")
+	}
+	if cfg.storeTimeout <= 0 {
+		return config{}, fmt.Errorf("STORE_TIMEOUT must be positive")
+	}
+	if cfg.analyzeTimeout <= 0 {
+		return config{}, fmt.Errorf("ANALYZE_TIMEOUT must be positive")
+	}
 	return cfg, nil
 }
 

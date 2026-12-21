@@ -7,10 +7,18 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	"github.com/Ararat25/fizbuild/internal/gateway/adapter/client"
+	gatewayhttp "github.com/Ararat25/fizbuild/internal/gateway/adapter/http"
+	gatewaysqlite "github.com/Ararat25/fizbuild/internal/gateway/adapter/sqlite"
+	"github.com/Ararat25/fizbuild/internal/gateway/usecase"
+	"github.com/Ararat25/fizbuild/internal/platform/clock"
 	"github.com/Ararat25/fizbuild/internal/platform/httpx"
+	"github.com/Ararat25/fizbuild/internal/platform/ids"
+	"github.com/Ararat25/fizbuild/internal/platform/sqlitex"
 )
 
 func main() {
@@ -32,8 +40,35 @@ func run() error {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})).With("service", "gateway")
 
+	if err := os.MkdirAll(filepath.Dir(cfg.dbPath), 0o755); err != nil {
+		return fmt.Errorf("create db dir: %w", err)
+	}
+	db, err := sqlitex.Open(cfg.dbPath)
+	if err != nil {
+		return fmt.Errorf("open db: %w", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			logger.Error("close db", "err", err)
+		}
+	}()
+
+	submissions, err := gatewaysqlite.New(db)
+	if err != nil {
+		return fmt.Errorf("init submissions: %w", err)
+	}
+	files := client.NewStore(cfg.storeURL, cfg.storeTimeout, logger)
+	analyzer := client.NewAnalyze(cfg.analyzeURL, cfg.analyzeTimeout, logger)
+
+	submit := usecase.NewSubmitWork(files, submissions, analyzer, ids.Generator{}, clock.System{}, cfg.maxUploadBytes, logger)
+	retry := usecase.NewRetryAnalysis(submissions, files, analyzer)
+	getSubmission := usecase.NewGetSubmission(submissions)
+	getReport := usecase.NewGetReport(submissions, analyzer)
+	gatewayAPI := gatewayhttp.New(submit, retry, getSubmission, getReport, cfg.maxUploadBytes, logger)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", httpx.Healthz(logger))
+	gatewayAPI.Register(mux)
 	handler := httpx.RequestID(httpx.AccessLog(logger)(httpx.Recover(logger)(mux)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -43,7 +78,7 @@ func run() error {
 	if err := httpx.Serve(ctx, cfg.addr, handler, httpx.Timeouts{
 		ReadHeader: 5 * time.Second,
 		Read:       10 * time.Second,
-		Write:      30 * time.Second,
+		Write:      cfg.storeTimeout + cfg.analyzeTimeout + 15*time.Second,
 		Idle:       60 * time.Second,
 	}); err != nil {
 		return fmt.Errorf("serve: %w", err)
