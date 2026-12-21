@@ -39,18 +39,22 @@ func IsReadmePath(name string) bool {
 	if normalized == "" || strings.HasPrefix(normalized, "/") || hasDrivePrefix(normalized) {
 		return false
 	}
+
 	if normalized == "__MACOSX" || strings.HasPrefix(normalized, "__MACOSX/") {
 		return false
 	}
+
 	for _, part := range strings.Split(normalized, "/") {
 		if part == ".." {
 			return false
 		}
 	}
+
 	dir := path.Dir(normalized)
 	if dir != "." && strings.Contains(dir, "/") {
 		return false
 	}
+
 	switch strings.ToLower(path.Base(normalized)) {
 	case "readme", "readme.md", "readme.txt", "readme.rst":
 		return true

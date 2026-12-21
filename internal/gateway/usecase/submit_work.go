@@ -70,6 +70,7 @@ func (uc SubmitWork) Execute(ctx context.Context, input SubmitInput) (domain.Sub
 		SizeBytes:    artifact.SizeBytes,
 		SubmittedAt:  uc.clock.Now().UTC(),
 	}
+
 	if err := uc.submissions.Create(ctx, submission); err != nil {
 		uc.cleanupArtifact(ctx, submission)
 		return domain.Submission{}, domain.Report{}, fmt.Errorf("create submission: %w", err)
@@ -83,6 +84,7 @@ func (uc SubmitWork) Execute(ctx context.Context, input SubmitInput) (domain.Sub
 		}
 		return submission, domain.Report{}, fmt.Errorf("analyze submission: %w", err)
 	}
+
 	return submission, report, nil
 }
 
@@ -90,6 +92,7 @@ func (uc SubmitWork) Execute(ctx context.Context, input SubmitInput) (domain.Sub
 func (uc SubmitWork) cleanupArtifact(ctx context.Context, submission domain.Submission) {
 	cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), compensationTimeout)
 	defer cancel()
+
 	if err := uc.files.Delete(cleanupCtx, submission.ArtifactID); err != nil {
 		uc.logger.Error("delete artifact after submission create failure",
 			"submission_id", submission.ID,

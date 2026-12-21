@@ -21,6 +21,7 @@ func (uc AssignmentSummary) Execute(ctx context.Context, assignmentID string, la
 	if !domain.IsValidAssignmentID(assignmentID) {
 		return domain.Summary{}, fmt.Errorf("assignment summary: %w", domain.ErrInvalidAssignmentID)
 	}
+
 	submissions, err := uc.submissions.ListByAssignment(ctx, assignmentID)
 	if err != nil {
 		return domain.Summary{}, fmt.Errorf("list submissions for %q: %w", assignmentID, err)
@@ -36,10 +37,12 @@ func (uc AssignmentSummary) Execute(ctx context.Context, assignmentID string, la
 	for i, submission := range submissions {
 		ids[i] = submission.ID
 	}
+
 	reports, err := uc.analyzer.Reports(ctx, ids)
 	if err != nil {
 		return domain.Summary{}, fmt.Errorf("get reports for %q: %w", assignmentID, err)
 	}
+
 	return buildSummary(assignmentID, submissions, reports), nil
 }
 
@@ -47,6 +50,7 @@ func (uc AssignmentSummary) Execute(ctx context.Context, assignmentID string, la
 func latestPerStudent(submissions []domain.Submission) []domain.Submission {
 	seen := make(map[string]struct{}, len(submissions))
 	latest := make([]domain.Submission, 0, len(submissions))
+
 	for _, submission := range submissions {
 		if _, ok := seen[submission.StudentID]; ok {
 			continue
@@ -54,6 +58,7 @@ func latestPerStudent(submissions []domain.Submission) []domain.Submission {
 		seen[submission.StudentID] = struct{}{}
 		latest = append(latest, submission)
 	}
+
 	return latest
 }
 
@@ -62,6 +67,7 @@ func buildSummary(assignmentID string, submissions []domain.Submission, reports 
 		AssignmentID: assignmentID,
 		Items:        make([]domain.SummaryItem, 0, len(submissions)),
 	}
+
 	for _, submission := range submissions {
 		item := domain.SummaryItem{
 			SubmissionID: submission.ID,
@@ -69,6 +75,7 @@ func buildSummary(assignmentID string, submissions []domain.Submission, reports 
 			SubmittedAt:  submission.SubmittedAt,
 		}
 		summary.Total++
+
 		report, analyzed := reports[submission.ID]
 		if !analyzed {
 			item.Status = domain.SummaryStatusPending
@@ -76,6 +83,7 @@ func buildSummary(assignmentID string, submissions []domain.Submission, reports 
 			summary.Items = append(summary.Items, item)
 			continue
 		}
+
 		success := report.Success
 		item.Status = domain.SummaryStatusAnalyzed
 		item.Success = &success
@@ -87,5 +95,6 @@ func buildSummary(assignmentID string, submissions []domain.Submission, reports 
 		}
 		summary.Items = append(summary.Items, item)
 	}
+
 	return summary
 }

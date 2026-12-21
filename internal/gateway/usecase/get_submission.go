@@ -20,9 +20,11 @@ func (uc GetSubmission) Execute(ctx context.Context, submissionID string) (domai
 	if !domain.IsValidSubmissionID(submissionID) {
 		return domain.Submission{}, fmt.Errorf("get submission: %w", domain.ErrSubmissionNotFound)
 	}
+
 	submission, err := uc.submissions.Get(ctx, submissionID)
 	if err != nil {
 		return domain.Submission{}, fmt.Errorf("get submission: %w", err)
 	}
+
 	return submission, nil
 }

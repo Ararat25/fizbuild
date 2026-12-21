@@ -22,17 +22,21 @@ func (uc RetryAnalysis) Execute(ctx context.Context, submissionID string) (domai
 	if !domain.IsValidSubmissionID(submissionID) {
 		return domain.Report{}, fmt.Errorf("retry analysis: %w", domain.ErrSubmissionNotFound)
 	}
+
 	submission, err := uc.submissions.Get(ctx, submissionID)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("get submission: %w", err)
 	}
+
 	data, err := uc.files.Fetch(ctx, submission.ArtifactID)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("fetch artifact %q: %w", submission.ArtifactID, err)
 	}
+
 	report, err := uc.analyzer.Analyze(ctx, submissionID, data)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("analyze submission: %w", err)
 	}
+
 	return report, nil
 }

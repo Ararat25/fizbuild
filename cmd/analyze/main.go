@@ -42,6 +42,7 @@ func run() error {
 	if err := os.MkdirAll(filepath.Dir(cfg.dbPath), 0o755); err != nil {
 		return fmt.Errorf("create db dir: %w", err)
 	}
+
 	db, err := sqlitex.Open(cfg.dbPath)
 	if err != nil {
 		return fmt.Errorf("open db: %w", err)
@@ -56,6 +57,7 @@ func run() error {
 	if err != nil {
 		return fmt.Errorf("init reports: %w", err)
 	}
+
 	analyze := usecase.NewAnalyzeSubmission(zipinspect.New(), reports, clock.System{}, cfg.maxUploadBytes)
 	get := usecase.NewGetReport(reports)
 	list := usecase.NewGetReports(reports)
@@ -70,14 +72,17 @@ func run() error {
 	defer stop()
 
 	logger.Info("server starting", "addr", cfg.addr)
-	if err := httpx.Serve(ctx, cfg.addr, handler, httpx.Timeouts{
+
+	err = httpx.Serve(ctx, cfg.addr, handler, httpx.Timeouts{
 		ReadHeader: 5 * time.Second,
 		Read:       10 * time.Second,
 		Write:      15 * time.Second,
 		Idle:       60 * time.Second,
-	}); err != nil {
+	})
+	if  err != nil {
 		return fmt.Errorf("serve: %w", err)
 	}
+
 	logger.Info("server stopped")
 	return nil
 }

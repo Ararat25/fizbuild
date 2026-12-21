@@ -37,6 +37,7 @@ func (s *Storage) Put(ctx context.Context, id string, r io.Reader) (size int64, 
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return 0, "", fmt.Errorf("create artifact dir: %w", err)
 	}
+
 	tmp, err := os.CreateTemp(dir, id+".tmp-*")
 	if err != nil {
 		return 0, "", fmt.Errorf("create temp artifact: %w", err)
@@ -64,6 +65,7 @@ func (s *Storage) Put(ctx context.Context, id string, r io.Reader) (size int64, 
 	if err != nil {
 		return 0, "", fmt.Errorf("write artifact %q: %w", id, err)
 	}
+
 	if err := ctx.Err(); err != nil {
 		return 0, "", err
 	}
@@ -71,10 +73,12 @@ func (s *Storage) Put(ctx context.Context, id string, r io.Reader) (size int64, 
 		return 0, "", fmt.Errorf("close temp artifact: %w", err)
 	}
 	closed = true
+
 	if err := os.Rename(tmpName, s.path(id)); err != nil {
 		return 0, "", fmt.Errorf("rename artifact %q: %w", id, err)
 	}
 	renamed = true
+
 	return size, hex.EncodeToString(hasher.Sum(nil)), nil
 }
 
@@ -85,6 +89,7 @@ func (s *Storage) Open(ctx context.Context, id string) (io.ReadCloser, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+
 	file, err := os.Open(s.path(id))
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -92,6 +97,7 @@ func (s *Storage) Open(ctx context.Context, id string) (io.ReadCloser, error) {
 		}
 		return nil, fmt.Errorf("open artifact %q: %w", id, err)
 	}
+
 	return file, nil
 }
 
@@ -102,12 +108,14 @@ func (s *Storage) Remove(ctx context.Context, id string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+
 	if err := os.Remove(s.path(id)); err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			return fmt.Errorf("artifact %q: %w", id, domain.ErrArtifactNotFound)
 		}
 		return fmt.Errorf("remove artifact %q: %w", id, err)
 	}
+
 	return nil
 }
 

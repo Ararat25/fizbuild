@@ -68,6 +68,7 @@ func (h *Handler) saveArtifact(w nethttp.ResponseWriter, r *nethttp.Request) {
 		h.writeError(w, r, err)
 		return
 	}
+
 	h.writeJSON(w, r, nethttp.StatusCreated, artifactResponse{
 		ID:        artifact.ID,
 		SizeBytes: artifact.SizeBytes,

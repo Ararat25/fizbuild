@@ -48,8 +48,10 @@ func (uc AnalyzeSubmission) Execute(ctx context.Context, submissionID string, da
 		Checks:       checks,
 		AnalyzedAt:   uc.clock.Now().UTC(),
 	}
+
 	if err := uc.reports.Save(ctx, report); err != nil {
 		return domain.Report{}, fmt.Errorf("save report: %w", err)
 	}
+
 	return report, nil
 }

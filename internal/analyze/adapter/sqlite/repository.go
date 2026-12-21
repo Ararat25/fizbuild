@@ -34,6 +34,7 @@ func (r *Repository) Save(ctx context.Context, report domain.Report) error {
 	if err != nil {
 		return fmt.Errorf("marshal checks for report %q: %w", report.SubmissionID, err)
 	}
+
 	_, err = r.db.ExecContext(ctx, `
 		INSERT INTO reports (submission_id, success, checks_json, analyzed_at)
 		VALUES (?, ?, ?, ?)
@@ -49,6 +50,7 @@ func (r *Repository) Save(ctx context.Context, report domain.Report) error {
 	if err != nil {
 		return fmt.Errorf("save report %q: %w", report.SubmissionID, err)
 	}
+
 	return nil
 }
 
@@ -64,6 +66,7 @@ func (r *Repository) Get(ctx context.Context, submissionID string) (domain.Repor
 		}
 		return domain.Report{}, fmt.Errorf("get report %q: %w", submissionID, err)
 	}
+
 	return report, nil
 }
 
@@ -77,6 +80,7 @@ func (r *Repository) GetMany(ctx context.Context, submissionIDs []string) ([]dom
 	for i, id := range submissionIDs {
 		args[i] = id
 	}
+
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT submission_id, success, checks_json, analyzed_at
 		FROM reports
@@ -97,6 +101,7 @@ func (r *Repository) GetMany(ctx context.Context, submissionIDs []string) ([]dom
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("iterate reports: %w", err)
 	}
+
 	return reports, nil
 }
 
@@ -111,17 +116,21 @@ func scanReport(row scanner) (domain.Report, error) {
 		checksJSON   string
 		analyzedAt   string
 	)
+
 	if err := row.Scan(&submissionID, &success, &checksJSON, &analyzedAt); err != nil {
 		return domain.Report{}, err
 	}
+
 	var checks []domain.CheckResult
 	if err := json.Unmarshal([]byte(checksJSON), &checks); err != nil {
 		return domain.Report{}, fmt.Errorf("unmarshal checks for report %q: %w", submissionID, err)
 	}
+
 	parsedTime, err := time.Parse(time.RFC3339Nano, analyzedAt)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("parse analyzed_at for report %q: %w", submissionID, err)
 	}
+
 	return domain.Report{
 		SubmissionID: submissionID,
 		Success:      success != 0,

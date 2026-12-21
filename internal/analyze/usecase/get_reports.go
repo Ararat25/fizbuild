@@ -38,8 +38,10 @@ func (uc GetReports) Execute(ctx context.Context, submissionIDs []string) ([]dom
 	if err != nil {
 		return nil, fmt.Errorf("get reports: %w", err)
 	}
+
 	if reports == nil {
 		reports = []domain.Report{}
 	}
+
 	return reports, nil
 }

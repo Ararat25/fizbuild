@@ -80,6 +80,7 @@ func newReportResponse(report domain.Report) reportResponse {
 
 func newSummaryResponse(summary domain.Summary) summaryResponse {
 	items := make([]summaryItemResponse, 0, len(summary.Items))
+
 	for _, item := range summary.Items {
 		response := summaryItemResponse{
 			SubmissionID: item.SubmissionID,
@@ -96,6 +97,7 @@ func newSummaryResponse(summary domain.Summary) summaryResponse {
 		}
 		items = append(items, response)
 	}
+
 	return summaryResponse{
 		AssignmentID: summary.AssignmentID,
 		Total:        summary.Total,
@@ -115,5 +117,6 @@ func newChecksResponse(checks []domain.CheckResult) []checkResponse {
 			Details: check.Details,
 		})
 	}
+
 	return result
 }

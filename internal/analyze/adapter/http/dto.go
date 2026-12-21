@@ -32,6 +32,7 @@ func newReportResponse(report domain.Report) reportResponse {
 			Details: check.Details,
 		})
 	}
+
 	return reportResponse{
 		SubmissionID: report.SubmissionID,
 		Success:      report.Success,

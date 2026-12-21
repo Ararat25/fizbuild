@@ -20,9 +20,11 @@ func (uc GetReport) Execute(ctx context.Context, submissionID string) (domain.Re
 	if !domain.IsValidSubmissionID(submissionID) {
 		return domain.Report{}, fmt.Errorf("get report: %w", domain.ErrReportNotFound)
 	}
+
 	report, err := uc.reports.Get(ctx, submissionID)
 	if err != nil {
 		return domain.Report{}, fmt.Errorf("get report: %w", err)
 	}
+
 	return report, nil
 }

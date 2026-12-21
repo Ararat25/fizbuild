@@ -20,6 +20,7 @@ func (uc DeleteArtifact) Execute(ctx context.Context, id string) error {
 	if !domain.IsValidArtifactID(id) {
 		return fmt.Errorf("artifact %q: %w", id, domain.ErrArtifactNotFound)
 	}
+
 	if err := uc.blobs.Remove(ctx, id); err != nil {
 		return fmt.Errorf("delete artifact %q: %w", id, err)
 	}
