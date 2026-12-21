@@ -7,10 +7,17 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
+	analyzehttp "github.com/Ararat25/fizbuild/internal/analyze/adapter/http"
+	analyzesqlite "github.com/Ararat25/fizbuild/internal/analyze/adapter/sqlite"
+	"github.com/Ararat25/fizbuild/internal/analyze/adapter/zipinspect"
+	"github.com/Ararat25/fizbuild/internal/analyze/usecase"
+	"github.com/Ararat25/fizbuild/internal/platform/clock"
 	"github.com/Ararat25/fizbuild/internal/platform/httpx"
+	"github.com/Ararat25/fizbuild/internal/platform/sqlitex"
 )
 
 func main() {
@@ -32,8 +39,31 @@ func run() error {
 	}
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: level})).With("service", "analyze")
 
+	if err := os.MkdirAll(filepath.Dir(cfg.dbPath), 0o755); err != nil {
+		return fmt.Errorf("create db dir: %w", err)
+	}
+	db, err := sqlitex.Open(cfg.dbPath)
+	if err != nil {
+		return fmt.Errorf("open db: %w", err)
+	}
+	defer func() {
+		if err := db.Close(); err != nil {
+			logger.Error("close db", "err", err)
+		}
+	}()
+
+	reports, err := analyzesqlite.New(db)
+	if err != nil {
+		return fmt.Errorf("init reports: %w", err)
+	}
+	analyze := usecase.NewAnalyzeSubmission(zipinspect.New(), reports, clock.System{}, cfg.maxUploadBytes)
+	get := usecase.NewGetReport(reports)
+	list := usecase.NewGetReports(reports)
+	reportsAPI := analyzehttp.New(analyze, get, list, cfg.maxUploadBytes, logger)
+
 	mux := http.NewServeMux()
 	mux.Handle("GET /healthz", httpx.Healthz(logger))
+	reportsAPI.Register(mux)
 	handler := httpx.RequestID(httpx.AccessLog(logger)(httpx.Recover(logger)(mux)))
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

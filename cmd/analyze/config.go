@@ -25,6 +25,9 @@ func loadConfig() (config, error) {
 	if cfg.maxUploadBytes, err = envInt64("MAX_UPLOAD_BYTES", cfg.maxUploadBytes); err != nil {
 		return config{}, err
 	}
+	if cfg.maxUploadBytes <= 0 {
+		return config{}, fmt.Errorf("MAX_UPLOAD_BYTES must be positive")
+	}
 	return cfg, nil
 }
 
