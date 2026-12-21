@@ -1,0 +1,977 @@
+{
+  "info": {
+    "name": "ФизBuild — API",
+    "description": "Коллекция для проверки API «ФизBuild». Gateway — единственная публичная точка входа; Store и Analyze показаны отдельно для отладки.\n\nПодготовка:\n1. Запустите три сервиса в отдельных терминалах из корня проекта: `go run ./cmd/store`, `go run ./cmd/analyze`, `go run ./cmd/gateway`.\n2. Создайте `work.zip` с `README.md` и исходником `.go`, а также пустой `empty.zip`. В запросах с полем `file` выберите файл вручную: Body → form-data → Select file. Postman не хранит файлы в коллекции.\n3. Проверьте переменные коллекции: `gatewayUrl`, `storeUrl`, `analyzeUrl`, `studentId`, `assignmentId`.\n\nПорядок: «Gateway — сдачи» → «Gateway — сводка». Store и Analyze можно запускать независимо.\n\nСценарии сбоев: остановите Analyze и выполните «Сдать работу» — вернётся 503 `analysis_unavailable` с `details.submission_id`; после запуска Analyze вызовите `POST /submissions/{id}/analysis`. Остановите Store — «Сдать работу» вернёт 503 `store_unavailable`, сдача не фиксируется.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Gateway — сдачи",
+      "item": [
+        {
+          "name": "Проверить живость Gateway",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/healthz",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Liveness Gateway. Доступность Store и Analyze не проверяется."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Тело {status: ok}', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});",
+                  "",
+                  "pm.test('X-Request-ID присутствует', function () {",
+                  "    const requestId = pm.response.headers.get('X-Request-ID');",
+                  "    pm.expect(requestId).to.be.a('string');",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Сдать работу",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Request-ID",
+                "value": "{{requestId}}",
+                "type": "text"
+              }
+            ],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "student_id",
+                  "value": "{{studentId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "assignment_id",
+                  "value": "{{assignmentId}}",
+                  "type": "text"
+                },
+                {
+                  "key": "file",
+                  "type": "file"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{gatewayUrl}}/submissions",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["submissions"]
+            },
+            "description": "Создаёт сдачу и синхронно проверяет её. Выберите файл в Body → form-data → file. Красный отчёт — тоже 201. ID сдачи сохраняется в переменную submissionId."
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set('requestId', pm.variables.replaceIn('{{$guid}}'));"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    const sub = body.submission;",
+                  "    const report = body.report;",
+                  "    const checkNames = ['non_empty_file', 'valid_zip', 'safe_archive', 'has_sources', 'has_readme', 'readme_not_empty'];",
+                  "    pm.collectionVariables.set('submissionId', sub.id);",
+                  "    pm.collectionVariables.set('artifactId', sub.artifact_id);",
+                  "",
+                  "    pm.test('Сдача содержит канонические UUID', function () {",
+                  "        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;",
+                  "        pm.expect(sub.id).to.match(uuid);",
+                  "        pm.expect(sub.artifact_id).to.match(uuid);",
+                  "    });",
+                  "",
+                  "    pm.test('Поля сдачи заполнены', function () {",
+                  "        pm.expect(sub.student_id).to.eql(pm.collectionVariables.get('studentId'));",
+                  "        pm.expect(sub.assignment_id).to.eql(pm.collectionVariables.get('assignmentId'));",
+                  "        pm.expect(sub.filename.length).to.be.above(0);",
+                  "        pm.expect(sub.size_bytes).to.be.at.least(0);",
+                  "        pm.expect(isNaN(Date.parse(sub.submitted_at))).to.eql(false);",
+                  "    });",
+                  "",
+                  "    pm.test('Location указывает на созданную сдачу', function () {",
+                  "        pm.expect(pm.response.headers.get('Location')).to.eql('/submissions/' + sub.id);",
+                  "    });",
+                  "",
+                  "    pm.test('X-Request-ID возвращён без изменений', function () {",
+                  "        pm.expect(pm.response.headers.get('X-Request-ID')).to.eql(pm.collectionVariables.get('requestId'));",
+                  "    });",
+                  "",
+                  "    pm.test('Отчёт относится к сдаче и содержит 6 проверок', function () {",
+                  "        pm.expect(report.submission_id).to.eql(sub.id);",
+                  "        pm.expect(report.checks.map(function (c) { return c.name; })).to.eql(checkNames);",
+                  "        pm.expect(isNaN(Date.parse(report.analyzed_at))).to.eql(false);",
+                  "    });",
+                  "",
+                  "    pm.test('success согласован с проверками', function () {",
+                  "        const allPassed = report.checks.every(function (c) { return c.passed; });",
+                  "        pm.expect(report.success).to.eql(allPassed);",
+                  "        report.checks.forEach(function (c) {",
+                  "            pm.expect(c.details.length).to.be.above(0);",
+                  "        });",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Получить сдачу",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/submissions/{{submissionId}}",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["submissions", "{{submissionId}}"]
+            },
+            "description": "Факты из реестра сдач. Analyze не вызывается. Сначала выполните «Сдать работу»."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Это запрошенная сдача', function () {",
+                  "        pm.expect(body.id).to.eql(pm.collectionVariables.get('submissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('Обязательные поля заполнены', function () {",
+                  "        ['student_id', 'assignment_id', 'artifact_id', 'filename', 'submitted_at'].forEach(function (field) {",
+                  "            pm.expect(body[field]).to.be.a('string');",
+                  "            pm.expect(body[field].length).to.be.above(0);",
+                  "        });",
+                  "        pm.expect(body.size_bytes).to.be.at.least(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Получить отчёт о проверке",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/submissions/{{submissionId}}/report",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["submissions", "{{submissionId}}", "report"]
+            },
+            "description": "Отчёт из Analyze. Если проверка не выполнялась, вернётся 404 report_not_found."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    const checkNames = ['non_empty_file', 'valid_zip', 'safe_archive', 'has_sources', 'has_readme', 'readme_not_empty'];",
+                  "",
+                  "    pm.test('Отчёт относится к запрошенной сдаче', function () {",
+                  "        pm.expect(body.submission_id).to.eql(pm.collectionVariables.get('submissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('В отчёте 6 проверок в правильном порядке', function () {",
+                  "        pm.expect(body.checks.map(function (c) { return c.name; })).to.eql(checkNames);",
+                  "        body.checks.forEach(function (c) {",
+                  "            pm.expect(c.details.length).to.be.above(0);",
+                  "        });",
+                  "    });",
+                  "",
+                  "    pm.test('success согласован с проверками', function () {",
+                  "        const allPassed = body.checks.every(function (c) { return c.passed; });",
+                  "        pm.expect(body.success).to.eql(allPassed);",
+                  "    });",
+                  "",
+                  "    pm.test('analyzed_at — корректное время', function () {",
+                  "        pm.expect(isNaN(Date.parse(body.analyzed_at))).to.eql(false);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Повторить проверку",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/submissions/{{submissionId}}/analysis",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["submissions", "{{submissionId}}", "analysis"]
+            },
+            "description": "Повторная проверка идемпотентна: отчёт создаётся или заменяется. Тело запроса не нужно."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    const checkNames = ['non_empty_file', 'valid_zip', 'safe_archive', 'has_sources', 'has_readme', 'readme_not_empty'];",
+                  "",
+                  "    pm.test('Отчёт относится к запрошенной сдаче', function () {",
+                  "        pm.expect(body.submission_id).to.eql(pm.collectionVariables.get('submissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('В отчёте 6 проверок в правильном порядке', function () {",
+                  "        pm.expect(body.checks.map(function (c) { return c.name; })).to.eql(checkNames);",
+                  "    });",
+                  "",
+                  "    pm.test('success согласован с проверками', function () {",
+                  "        const allPassed = body.checks.every(function (c) { return c.passed; });",
+                  "        pm.expect(body.success).to.eql(allPassed);",
+                  "    });",
+                  "",
+                  "    pm.test('analyzed_at — корректное время', function () {",
+                  "        pm.expect(isNaN(Date.parse(body.analyzed_at))).to.eql(false);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Неизвестная сдача — 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/submissions/00000000-0000-4000-8000-000000000000",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["submissions", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Проверка формата ошибки: неизвестная сдача даёт 404 submission_not_found."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 404) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Код ошибки submission_not_found', function () {",
+                  "        pm.expect(body.error.code).to.eql('submission_not_found');",
+                  "    });",
+                  "",
+                  "    pm.test('Есть понятное сообщение', function () {",
+                  "        pm.expect(body.error.message).to.be.a('string');",
+                  "        pm.expect(body.error.message.length).to.be.above(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Gateway — сводка",
+      "item": [
+        {
+          "name": "Сводка по заданию",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/assignments/{{assignmentId}}/reports",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["assignments", "{{assignmentId}}", "reports"]
+            },
+            "description": "Собирается на лету: сдачи из реестра + отчёты из Analyze. Новые сдачи первыми."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Задание совпадает', function () {",
+                  "        pm.expect(body.assignment_id).to.eql(pm.collectionVariables.get('assignmentId'));",
+                  "    });",
+                  "",
+                  "    pm.test('Счётчики согласованы', function () {",
+                  "        pm.expect(body.total).to.eql(body.items.length);",
+                  "        pm.expect(body.total).to.eql(body.passed + body.failed + body.pending);",
+                  "    });",
+                  "",
+                  "    pm.test('Новые сдачи первыми', function () {",
+                  "        for (let i = 1; i < body.items.length; i++) {",
+                  "            pm.expect(Date.parse(body.items[i - 1].submitted_at)).to.be.at.least(Date.parse(body.items[i].submitted_at));",
+                  "        }",
+                  "    });",
+                  "",
+                  "    pm.test('Статусы и поля элементов корректны', function () {",
+                  "        body.items.forEach(function (item) {",
+                  "            pm.expect(['analyzed', 'analysis_pending']).to.include(item.status);",
+                  "            if (item.status === 'analysis_pending') {",
+                  "                pm.expect(item.success).to.be.null;",
+                  "                pm.expect(item.checks).to.be.null;",
+                  "            } else {",
+                  "                pm.expect(item.success).to.be.a('boolean');",
+                  "                pm.expect(item.checks).to.be.an('array');",
+                  "            }",
+                  "        });",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Сводка: последняя сдача каждого студента",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/assignments/{{assignmentId}}/reports?latest_only=true",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["assignments", "{{assignmentId}}", "reports"],
+              "query": [
+                {
+                  "key": "latest_only",
+                  "value": "true"
+                }
+              ]
+            },
+            "description": "Флаг latest_only=true оставляет только последнюю сдачу каждого студента (student_id сравнивается точно)."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Счётчики согласованы', function () {",
+                  "        pm.expect(body.total).to.eql(body.items.length);",
+                  "        pm.expect(body.total).to.eql(body.passed + body.failed + body.pending);",
+                  "    });",
+                  "",
+                  "    pm.test('У каждого студента не больше одной сдачи', function () {",
+                  "        const students = body.items.map(function (item) { return item.student_id; });",
+                  "        pm.expect(new Set(students).size).to.eql(students.length);",
+                  "    });",
+                  "",
+                  "    pm.test('Статусы элементов корректны', function () {",
+                  "        body.items.forEach(function (item) {",
+                  "            pm.expect(['analyzed', 'analysis_pending']).to.include(item.status);",
+                  "        });",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Сводка по заданию без сдач",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{gatewayUrl}}/assignments/no-submissions/reports",
+              "host": ["{{gatewayUrl}}"],
+              "path": ["assignments", "no-submissions", "reports"]
+            },
+            "description": "Сущности «задание» нет, поэтому неизвестное задание — это 200 с пустым items и нулевыми счётчиками."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Пустой список и нулевые счётчики', function () {",
+                  "        pm.expect(body.assignment_id).to.eql('no-submissions');",
+                  "        pm.expect(body.items).to.be.an('array');",
+                  "        pm.expect(body.items.length).to.eql(0);",
+                  "        pm.expect(body.total).to.eql(0);",
+                  "        pm.expect(body.passed).to.eql(0);",
+                  "        pm.expect(body.failed).to.eql(0);",
+                  "        pm.expect(body.pending).to.eql(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Store — внутренний API",
+      "item": [
+        {
+          "name": "Проверить живость Store",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{storeUrl}}/healthz",
+              "host": ["{{storeUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Liveness Store."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Тело {status: ok}', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Сохранить файл",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{storeUrl}}/artifacts",
+              "host": ["{{storeUrl}}"],
+              "path": ["artifacts"]
+            },
+            "description": "Внутренний API Store. Выберите файл в Body → form-data → file. ID сохраняется в переменную storeArtifactId."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 201', function () {",
+                  "    pm.response.to.have.status(201);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set('storeArtifactId', body.id);",
+                  "",
+                  "    pm.test('ID — канонический UUID', function () {",
+                  "        const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;",
+                  "        pm.expect(body.id).to.match(uuid);",
+                  "    });",
+                  "",
+                  "    pm.test('sha256 — 64 hex-символа в нижнем регистре', function () {",
+                  "        pm.expect(body.sha256).to.match(/^[0-9a-f]{64}$/);",
+                  "    });",
+                  "",
+                  "    pm.test('size_bytes — неотрицательное число', function () {",
+                  "        pm.expect(body.size_bytes).to.be.at.least(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Получить файл",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{storeUrl}}/artifacts/{{storeArtifactId}}",
+              "host": ["{{storeUrl}}"],
+              "path": ["artifacts", "{{storeArtifactId}}"]
+            },
+            "description": "Отдаёт сохранённые байты. Сначала выполните «Сохранить файл»."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Content-Type — application/octet-stream', function () {",
+                  "    pm.expect(pm.response.headers.get('Content-Type')).to.eql('application/octet-stream');",
+                  "});",
+                  "",
+                  "pm.test('X-Request-ID присутствует', function () {",
+                  "    const requestId = pm.response.headers.get('X-Request-ID');",
+                  "    pm.expect(requestId).to.be.a('string');",
+                  "    pm.expect(requestId.length).to.be.above(0);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Удалить файл",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{storeUrl}}/artifacts/{{storeArtifactId}}",
+              "host": ["{{storeUrl}}"],
+              "path": ["artifacts", "{{storeArtifactId}}"]
+            },
+            "description": "Удаляет артефакт. В Gateway используется для компенсации, если сдачу не удалось записать в реестр."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 204', function () {",
+                  "    pm.response.to.have.status(204);",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Неизвестный артефакт — 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{storeUrl}}/artifacts/00000000-0000-4000-8000-000000000000",
+              "host": ["{{storeUrl}}"],
+              "path": ["artifacts", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Проверка формата ошибки: неизвестный артефакт даёт 404 artifact_not_found."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 404) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Код ошибки artifact_not_found', function () {",
+                  "        pm.expect(body.error.code).to.eql('artifact_not_found');",
+                  "    });",
+                  "",
+                  "    pm.test('Есть понятное сообщение', function () {",
+                  "        pm.expect(body.error.message).to.be.a('string');",
+                  "        pm.expect(body.error.message.length).to.be.above(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    },
+    {
+      "name": "Analyze — внутренний API",
+      "item": [
+        {
+          "name": "Проверить живость Analyze",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{analyzeUrl}}/healthz",
+              "host": ["{{analyzeUrl}}"],
+              "path": ["healthz"]
+            },
+            "description": "Liveness Analyze."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "pm.test('Тело {status: ok}', function () {",
+                  "    pm.expect(pm.response.json().status).to.eql('ok');",
+                  "});"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Проверить файл и сохранить отчёт",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "body": {
+              "mode": "formdata",
+              "formdata": [
+                {
+                  "key": "file",
+                  "type": "file"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{analyzeUrl}}/reports/{{analyzeSubmissionId}}",
+              "host": ["{{analyzeUrl}}"],
+              "path": ["reports", "{{analyzeSubmissionId}}"]
+            },
+            "description": "Внутренний API Analyze. Выберите файл в Body → form-data → file. Upsert отчёта по submission_id; операция идемпотентна."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    const checkNames = ['non_empty_file', 'valid_zip', 'safe_archive', 'has_sources', 'has_readme', 'readme_not_empty'];",
+                  "",
+                  "    pm.test('Отчёт сохранён под нужным submission_id', function () {",
+                  "        pm.expect(body.submission_id).to.eql(pm.collectionVariables.get('analyzeSubmissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('В отчёте 6 проверок в правильном порядке', function () {",
+                  "        pm.expect(body.checks.map(function (c) { return c.name; })).to.eql(checkNames);",
+                  "        body.checks.forEach(function (c) {",
+                  "            pm.expect(c.details.length).to.be.above(0);",
+                  "        });",
+                  "    });",
+                  "",
+                  "    pm.test('success согласован с проверками', function () {",
+                  "        const allPassed = body.checks.every(function (c) { return c.passed; });",
+                  "        pm.expect(body.success).to.eql(allPassed);",
+                  "    });",
+                  "",
+                  "    pm.test('analyzed_at — корректное время', function () {",
+                  "        pm.expect(isNaN(Date.parse(body.analyzed_at))).to.eql(false);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Получить отчёт",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{analyzeUrl}}/reports/{{analyzeSubmissionId}}",
+              "host": ["{{analyzeUrl}}"],
+              "path": ["reports", "{{analyzeSubmissionId}}"]
+            },
+            "description": "Отчёт по submission_id. Сначала выполните «Проверить файл и сохранить отчёт»."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Отчёт относится к запрошенному submission_id', function () {",
+                  "        pm.expect(body.submission_id).to.eql(pm.collectionVariables.get('analyzeSubmissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('В отчёте 6 проверок', function () {",
+                  "        pm.expect(body.checks).to.be.an('array');",
+                  "        pm.expect(body.checks.length).to.eql(6);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Пачка отчётов",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{analyzeUrl}}/reports?submission_id={{analyzeSubmissionId}}&submission_id=00000000-0000-4000-8000-000000000000",
+              "host": ["{{analyzeUrl}}"],
+              "path": ["reports"],
+              "query": [
+                {
+                  "key": "submission_id",
+                  "value": "{{analyzeSubmissionId}}"
+                },
+                {
+                  "key": "submission_id",
+                  "value": "00000000-0000-4000-8000-000000000000"
+                }
+              ]
+            },
+            "description": "Пачка от 1 до 100 ID. Ненайденные ID пропускаются: в ответе только существующий отчёт."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 200', function () {",
+                  "    pm.response.to.have.status(200);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    const reports = Array.isArray(body.reports) ? body.reports : [];",
+                  "    const ids = reports.map(function (report) { return report.submission_id; });",
+                  "",
+                  "    pm.test('reports — массив', function () {",
+                  "        pm.expect(body.reports).to.be.an('array');",
+                  "    });",
+                  "",
+                  "    pm.test('Найденный отчёт присутствует', function () {",
+                  "        pm.expect(ids).to.include(pm.collectionVariables.get('analyzeSubmissionId'));",
+                  "    });",
+                  "",
+                  "    pm.test('Ненайденный ID пропущен', function () {",
+                  "        pm.expect(ids).to.not.include('00000000-0000-4000-8000-000000000000');",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        },
+        {
+          "name": "Неизвестный отчёт — 404",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{analyzeUrl}}/reports/00000000-0000-4000-8000-000000000000",
+              "host": ["{{analyzeUrl}}"],
+              "path": ["reports", "00000000-0000-4000-8000-000000000000"]
+            },
+            "description": "Проверка формата ошибки: неизвестный отчёт даёт 404 report_not_found."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('Статус 404', function () {",
+                  "    pm.response.to.have.status(404);",
+                  "});",
+                  "",
+                  "if (pm.response.code === 404) {",
+                  "    const body = pm.response.json();",
+                  "",
+                  "    pm.test('Код ошибки report_not_found', function () {",
+                  "        pm.expect(body.error.code).to.eql('report_not_found');",
+                  "    });",
+                  "",
+                  "    pm.test('Есть понятное сообщение', function () {",
+                  "        pm.expect(body.error.message).to.be.a('string');",
+                  "        pm.expect(body.error.message.length).to.be.above(0);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ],
+          "response": []
+        }
+      ]
+    }
+  ],
+  "variable": [
+    {
+      "key": "gatewayUrl",
+      "value": "http://localhost:8080",
+      "type": "string"
+    },
+    {
+      "key": "storeUrl",
+      "value": "http://localhost:8081",
+      "type": "string"
+    },
+    {
+      "key": "analyzeUrl",
+      "value": "http://localhost:8082",
+      "type": "string"
+    },
+    {
+      "key": "studentId",
+      "value": "ivanov.ia",
+      "type": "string"
+    },
+    {
+      "key": "assignmentId",
+      "value": "hw2-rest",
+      "type": "string"
+    },
+    {
+      "key": "submissionId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "artifactId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "storeArtifactId",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "analyzeSubmissionId",
+      "value": "7b9e2a54-3c1d-4f6a-9d0e-5a8c1b2f4e63",
+      "type": "string"
+    },
+    {
+      "key": "requestId",
+      "value": "",
+      "type": "string"
+    }
+  ]
+}
