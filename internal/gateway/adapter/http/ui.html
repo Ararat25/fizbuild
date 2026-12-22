@@ -1,0 +1,883 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ФизBuild — проверка сдач</title>
+<style>
+  :root {
+    --bg: #f4f6fa;
+    --card: #ffffff;
+    --text: #17202e;
+    --muted: #667085;
+    --border: #dce3ec;
+    --accent: #2563eb;
+    --accent-hover: #1d4ed8;
+    --ok: #157347;
+    --ok-bg: #e9f7ef;
+    --bad: #b42318;
+    --bad-bg: #fdecea;
+    --warn: #b54708;
+    --warn-bg: #fff4e5;
+    --code-bg: #f1f4f9;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  }
+  .top {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 24px 20px 8px;
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 16px;
+    flex-wrap: wrap;
+  }
+  h1 { margin: 0; font-size: 24px; line-height: 1.2; }
+  .sub { margin: 3px 0 0; color: var(--muted); font-size: 13px; }
+  main {
+    max-width: 980px;
+    margin: 0 auto;
+    padding: 8px 20px 40px;
+    display: grid;
+    gap: 16px;
+  }
+  .card {
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 18px 20px;
+  }
+  h2 { margin: 0 0 2px; font-size: 17px; }
+  .endpoint {
+    color: var(--muted);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    margin: 0 0 14px;
+  }
+  .muted { color: var(--muted); }
+  .small { font-size: 12.5px; }
+  .grid2 {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+    gap: 12px;
+  }
+  .field { margin-top: 12px; }
+  label {
+    display: block;
+    font-size: 13px;
+    color: var(--muted);
+  }
+  .input {
+    display: block;
+    width: 100%;
+    margin-top: 4px;
+    padding: 8px 10px;
+    border: 1px solid var(--border);
+    border-radius: 7px;
+    background: #fff;
+    color: var(--text);
+    font: inherit;
+    font-size: 14px;
+  }
+  .input:focus {
+    outline: 2px solid rgba(37, 99, 235, 0.25);
+    border-color: var(--accent);
+  }
+  input[type="file"] {
+    display: block;
+    margin-top: 4px;
+    font-size: 13.5px;
+    max-width: 100%;
+  }
+  .samples {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-top: 8px;
+  }
+  #file-info { margin-top: 6px; }
+  button {
+    font: inherit;
+    cursor: pointer;
+    border-radius: 7px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--text);
+    padding: 8px 12px;
+    font-size: 14px;
+  }
+  button:hover { background: #f7f9fc; }
+  button.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    font-weight: 600;
+  }
+  button.primary:hover { background: var(--accent-hover); }
+  button:disabled { opacity: 0.55; cursor: default; }
+  .chip {
+    padding: 4px 9px;
+    font-size: 12.5px;
+    border-radius: 999px;
+    background: #f4f7fb;
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-top: 12px;
+  }
+  .check {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    color: var(--text);
+    font-size: 13.5px;
+    margin: 10px 0 0;
+    cursor: pointer;
+  }
+  .check input { width: 16px; height: 16px; margin: 0; }
+  .health {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: #fff;
+    color: var(--muted);
+    font-size: 12.5px;
+    cursor: pointer;
+  }
+  .health .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #98a2b3;
+  }
+  .health.ok { color: var(--ok); }
+  .health.ok .dot { background: #12b76a; }
+  .health.bad { color: var(--bad); }
+  .health.bad .dot { background: #f04438; }
+  .result {
+    margin-top: 16px;
+    border-top: 1px dashed var(--border);
+    padding-top: 14px;
+  }
+  .hidden { display: none; }
+  .resp-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 10px;
+  }
+  .badge {
+    display: inline-block;
+    padding: 2px 8px;
+    border-radius: 999px;
+    font-size: 12px;
+    font-weight: 600;
+  }
+  .badge.ok { background: var(--ok-bg); color: var(--ok); }
+  .badge.bad { background: var(--bad-bg); color: var(--bad); }
+  .badge.warn { background: var(--warn-bg); color: var(--warn); }
+  .reqid {
+    color: var(--muted);
+    font-size: 12px;
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+  }
+  .error-box {
+    background: var(--bad-bg);
+    border: 1px solid #f5c2bd;
+    border-radius: 8px;
+    padding: 10px 12px;
+  }
+  .error-box b { color: var(--bad); }
+  .facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+    gap: 8px 16px;
+    margin: 10px 0;
+  }
+  .fact .k {
+    color: var(--muted);
+    font-size: 12px;
+    display: block;
+  }
+  .fact .v { font-size: 13.5px; word-break: break-all; }
+  code, .mono {
+    font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+    font-size: 12.5px;
+  }
+  .report {
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    padding: 12px;
+    margin-top: 10px;
+  }
+  .report.ok { border-color: #b7e4c7; background: #f6fcf8; }
+  .report.bad { border-color: #f5c2bd; background: #fff9f8; }
+  .report-title { font-weight: 700; margin-bottom: 2px; }
+  .report.ok .report-title { color: var(--ok); }
+  .report.bad .report-title { color: var(--bad); }
+  .checks {
+    list-style: none;
+    margin: 10px 0 0;
+    padding: 0;
+    display: grid;
+    gap: 6px;
+  }
+  .checks li {
+    display: grid;
+    grid-template-columns: 18px minmax(140px, 170px) 1fr;
+    gap: 8px;
+    align-items: baseline;
+    font-size: 13.5px;
+  }
+  .checks .mark { font-weight: 700; }
+  .checks li.ok .mark { color: var(--ok); }
+  .checks li.bad .mark { color: var(--bad); }
+  .checks .details { color: var(--muted); }
+  .stats {
+    display: grid;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+    margin: 10px 0 12px;
+  }
+  .stat {
+    background: var(--code-bg);
+    border-radius: 8px;
+    padding: 8px 10px;
+  }
+  .stat b { display: block; font-size: 18px; line-height: 1.3; }
+  .stat span { color: var(--muted); font-size: 12px; }
+  .table-wrap {
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+  }
+  table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 13px;
+  }
+  th, td {
+    text-align: left;
+    padding: 7px 9px;
+    border-bottom: 1px solid var(--border);
+    vertical-align: top;
+  }
+  th {
+    background: #f8fafc;
+    color: var(--muted);
+    font-weight: 600;
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  tr:last-child td { border-bottom: none; }
+  td .mono { word-break: break-all; }
+  button.link { padding: 2px 8px; font-size: 12px; white-space: nowrap; }
+  details.raw { margin-top: 10px; }
+  details.raw summary {
+    cursor: pointer;
+    color: var(--muted);
+    font-size: 12.5px;
+  }
+  details.raw pre {
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 10px 12px;
+    border-radius: 8px;
+    overflow: auto;
+    font-size: 12px;
+    line-height: 1.45;
+    max-height: 360px;
+  }
+  @media (max-width: 560px) {
+    .stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .checks li { grid-template-columns: 18px 1fr; }
+    .checks .details { grid-column: 2; }
+  }
+</style>
+</head>
+<body>
+<header class="top">
+  <div>
+    <h1>ФизBuild</h1>
+    <p class="sub">Проверка студенческих архивов · публичный API Gateway</p>
+  </div>
+  <button type="button" class="health" id="health" title="Нажмите, чтобы проверить снова">Проверка соединения…</button>
+</header>
+<main>
+  <section class="card">
+    <h2>Сдать работу</h2>
+    <p class="endpoint">POST /submissions</p>
+    <form id="submit-form">
+      <div class="grid2">
+        <label>student_id
+          <input class="input" id="student-id" name="student_id" value="ivanov.ia" autocomplete="off">
+        </label>
+        <label>assignment_id
+          <input class="input" id="assignment-id" name="assignment_id" value="hw2" autocomplete="off">
+        </label>
+      </div>
+      <div class="field">
+        <label for="file">Файл</label>
+        <input type="file" id="file" name="file">
+        <div class="samples">
+          <span class="muted small">Готовые файлы:</span>
+          <button type="button" class="chip" data-sample="green">Зелёный zip</button>
+          <button type="button" class="chip" data-sample="noreadme">Без README</button>
+          <button type="button" class="chip" data-sample="nosources">Без исходников</button>
+          <button type="button" class="chip" data-sample="empty">Пустой файл</button>
+          <button type="button" class="chip" data-sample="notzip">Не zip</button>
+          <button type="button" class="chip" data-sample="unsafe">Опасный путь</button>
+        </div>
+        <div id="file-info" class="muted small"></div>
+      </div>
+      <div class="actions">
+        <button type="submit" class="primary" id="submit-btn">Отправить на проверку</button>
+      </div>
+    </form>
+    <div id="submit-result" class="result hidden"></div>
+  </section>
+
+  <section class="card" id="lookup-card">
+    <h2>Сдача и отчёт</h2>
+    <p class="endpoint">GET /submissions/{id} · GET /submissions/{id}/report · POST /submissions/{id}/analysis</p>
+    <div class="field">
+      <label for="lookup-id">ID сдачи (UUID)</label>
+      <input class="input" id="lookup-id" placeholder="например, e8ed586d-610f-4276-8d3b-fd50a13683db" autocomplete="off">
+    </div>
+    <div class="actions">
+      <button type="button" id="btn-submission">Получить сдачу</button>
+      <button type="button" id="btn-report">Получить отчёт</button>
+      <button type="button" id="btn-analysis">Повторить проверку</button>
+    </div>
+    <div id="lookup-result" class="result hidden"></div>
+  </section>
+
+  <section class="card">
+    <h2>Сводка по заданию</h2>
+    <p class="endpoint">GET /assignments/{assignment_id}/reports</p>
+    <div class="field">
+      <label for="summary-assignment">assignment_id</label>
+      <input class="input" id="summary-assignment" value="hw2" autocomplete="off">
+    </div>
+    <label class="check"><input type="checkbox" id="latest-only"> Только последняя сдача каждого студента (latest_only=true)</label>
+    <div class="actions">
+      <button type="button" class="primary" id="btn-summary">Показать сводку</button>
+    </div>
+    <div id="summary-result" class="result hidden"></div>
+  </section>
+</main>
+<script>
+(function () {
+  "use strict";
+
+  var $ = function (id) { return document.getElementById(id); };
+
+  function esc(value) {
+    return String(value == null ? "" : value)
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
+  // ---------- health ----------
+  var healthEl = $("health");
+
+  function checkHealth() {
+    healthEl.className = "health";
+    healthEl.textContent = "Проверка соединения…";
+    fetch("/healthz", { cache: "no-store" })
+      .then(function (res) {
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        return res.json();
+      })
+      .then(function (body) {
+        if (!body || body.status !== "ok") throw new Error("bad status");
+        healthEl.className = "health ok";
+        healthEl.innerHTML = '<span class="dot"></span>Gateway доступен';
+      })
+      .catch(function () {
+        healthEl.className = "health bad";
+        healthEl.innerHTML = '<span class="dot"></span>Gateway недоступен';
+      });
+  }
+  healthEl.addEventListener("click", checkHealth);
+
+  // ---------- api ----------
+  function api(method, url, body) {
+    var started = performance.now();
+    return fetch(url, { method: method, body: body || undefined, cache: "no-store" })
+      .then(function (res) {
+        return res.text().then(function (text) {
+          var json = null;
+          try { json = text ? JSON.parse(text) : null; } catch (e) { json = null; }
+          return {
+            network: true,
+            status: res.status,
+            requestId: res.headers.get("X-Request-ID") || "",
+            text: text,
+            json: json,
+            ms: Math.round(performance.now() - started)
+          };
+        });
+      })
+      .catch(function (err) {
+        return {
+          network: false,
+          status: 0,
+          requestId: "",
+          text: "",
+          json: null,
+          ms: Math.round(performance.now() - started),
+          error: err
+        };
+      });
+  }
+
+  function statusClass(status) {
+    if (status >= 200 && status < 300) return "ok";
+    if (status >= 400 && status < 500) return "warn";
+    return "bad";
+  }
+
+  function rawDetails(text, json) {
+    var pretty = json !== null ? JSON.stringify(json, null, 2) : (text || "");
+    if (!pretty) return "";
+    return '<details class="raw"><summary>JSON ответа</summary><pre>' + esc(pretty) + "</pre></details>";
+  }
+
+  function respHead(res) {
+    if (!res.network) {
+      return '<div class="resp-head"><span class="badge bad">Нет соединения</span><span class="reqid">' + res.ms + " мс</span></div>";
+    }
+    return '<div class="resp-head"><span class="badge ' + statusClass(res.status) + '">HTTP ' + res.status + "</span>" +
+      (res.requestId ? '<span class="reqid">X-Request-ID: ' + esc(res.requestId) + "</span>" : "") +
+      '<span class="reqid">' + res.ms + " мс</span></div>";
+  }
+
+  function errorHtml(res) {
+    if (!res.network) {
+      return '<div class="error-box"><b>Не удалось подключиться к Gateway.</b><br>Проверьте, что сервис запущен на порту 8080.</div>';
+    }
+    var err = res.json && res.json.error;
+    if (err && typeof err === "object") {
+      var html = '<div class="error-box"><b>' + esc(err.code || "error") + "</b><br>" + esc(err.message || "") + "</div>";
+      if (err.details && typeof err.details === "object" && Object.keys(err.details).length) {
+        html += '<div class="facts">';
+        Object.keys(err.details).forEach(function (k) {
+          var v = err.details[k];
+          html += '<div class="fact"><span class="k">' + esc(k) + '</span><span class="v mono">' +
+            esc(typeof v === "object" ? JSON.stringify(v) : v) + "</span></div>";
+        });
+        html += "</div>";
+      }
+      return html;
+    }
+    if (!res.json) {
+      return '<div class="error-box"><b>HTTP ' + res.status + "</b><br>" + esc((res.text || "").slice(0, 300)) + "</div>";
+    }
+    return "";
+  }
+
+  function reportHtml(report) {
+    if (!report || typeof report !== "object") return "";
+    var checks = Array.isArray(report.checks) ? report.checks : [];
+    var cls = report.success ? "ok" : "bad";
+    var html = '<div class="report ' + cls + '">';
+    html += '<div class="report-title">' + (report.success ? "Проверка пройдена" : "Проверка не пройдена") + "</div>";
+    html += '<div class="reqid">submission_id: ' + esc(report.submission_id) + " · analyzed_at: " + esc(report.analyzed_at) + "</div>";
+    html += '<ul class="checks">';
+    checks.forEach(function (c) {
+      var ok = Boolean(c && c.passed);
+      html += '<li class="' + (ok ? "ok" : "bad") + '"><span class="mark">' + (ok ? "✓" : "✕") + "</span><code>" +
+        esc(c && c.name) + '</code><span class="details">' + esc(c && c.details) + "</span></li>";
+    });
+    html += "</ul></div>";
+    return html;
+  }
+
+  function submissionHtml(sub) {
+    if (!sub || typeof sub !== "object") return "";
+    var fields = [
+      ["id", sub.id],
+      ["student_id", sub.student_id],
+      ["assignment_id", sub.assignment_id],
+      ["artifact_id", sub.artifact_id],
+      ["filename", sub.filename],
+      ["size_bytes", sub.size_bytes],
+      ["submitted_at", sub.submitted_at]
+    ];
+    var html = '<div class="facts">';
+    fields.forEach(function (pair) {
+      html += '<div class="fact"><span class="k">' + pair[0] + '</span><span class="v mono">' + esc(pair[1]) + "</span></div>";
+    });
+    html += "</div>";
+    return html;
+  }
+
+  function summaryHtml(summary) {
+    if (!summary || typeof summary !== "object") return "";
+    var stats = [
+      ["total", "Всего"],
+      ["passed", "Прошло"],
+      ["failed", "Не прошло"],
+      ["pending", "Ожидает"]
+    ];
+    var html = '<div class="stats">';
+    stats.forEach(function (pair) {
+      html += '<div class="stat"><b>' + esc(summary[pair[0]]) + "</b><span>" + pair[1] + "</span></div>";
+    });
+    html += "</div>";
+    var items = Array.isArray(summary.items) ? summary.items : [];
+    if (!items.length) {
+      html += '<div class="muted">Сдач по этому заданию пока нет.</div>';
+      return html;
+    }
+    html += '<div class="table-wrap"><table><thead><tr><th>Студент</th><th>Сдача</th><th>Отправлена</th><th>Статус</th><th>Проверка</th><th></th></tr></thead><tbody>';
+    items.forEach(function (item) {
+      var verdict = '<span class="badge warn">ожидает</span>';
+      if (item.status === "analyzed") {
+        verdict = item.success
+          ? '<span class="badge ok">зелёная</span>'
+          : '<span class="badge bad">красная</span>';
+      }
+      html += "<tr>";
+      html += "<td>" + esc(item.student_id) + "</td>";
+      html += '<td><span class="mono">' + esc(item.submission_id) + "</span></td>";
+      html += '<td class="mono">' + esc(item.submitted_at) + "</td>";
+      html += '<td class="mono">' + esc(item.status) + "</td>";
+      html += "<td>" + verdict + "</td>";
+      html += '<td><button type="button" class="link" data-open-id="' + esc(item.submission_id) + '">Открыть</button></td>';
+      html += "</tr>";
+    });
+    html += "</tbody></table></div>";
+    return html;
+  }
+
+  function renderResult(el, res, kind) {
+    el.classList.remove("hidden");
+    var html = respHead(res);
+    var hasError = !res.network || (res.json && res.json.error) || res.status >= 400;
+    if (hasError) {
+      html += errorHtml(res);
+    } else if (res.json) {
+      if (kind === "submit") {
+        html += submissionHtml(res.json.submission);
+        html += reportHtml(res.json.report);
+      } else if (kind === "submission") {
+        html += submissionHtml(res.json);
+      } else if (kind === "report") {
+        html += reportHtml(res.json);
+      } else if (kind === "summary") {
+        html += summaryHtml(res.json);
+      } else {
+        html += "<pre>" + esc(JSON.stringify(res.json, null, 2)) + "</pre>";
+      }
+    } else if (res.text) {
+      html += "<pre>" + esc(res.text) + "</pre>";
+    } else {
+      html += '<div class="muted">Пустой ответ.</div>';
+    }
+    html += rawDetails(res.text, res.json);
+    el.innerHTML = html;
+  }
+
+  // ---------- zip generator for sample files ----------
+  var crcTable = (function () {
+    var table = new Uint32Array(256);
+    for (var n = 0; n < 256; n++) {
+      var c = n;
+      for (var k = 0; k < 8; k++) {
+        c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
+      }
+      table[n] = c >>> 0;
+    }
+    return table;
+  })();
+
+  function crc32(bytes) {
+    var c = 0xFFFFFFFF;
+    for (var i = 0; i < bytes.length; i++) {
+      c = crcTable[(c ^ bytes[i]) & 0xFF] ^ (c >>> 8);
+    }
+    return (c ^ 0xFFFFFFFF) >>> 0;
+  }
+
+  function makeZip(files) {
+    var encoder = new TextEncoder();
+    var parts = [];
+    var central = [];
+    var offset = 0;
+    var now = new Date();
+    var dosTime = ((now.getHours() & 31) << 11) | ((now.getMinutes() & 63) << 5) | ((now.getSeconds() >> 1) & 31);
+    var dosDate = (((now.getFullYear() - 1980) & 127) << 9) | (((now.getMonth() + 1) & 15) << 5) | (now.getDate() & 31);
+
+    files.forEach(function (f) {
+      var name = encoder.encode(f.name);
+      var data = typeof f.data === "string" ? encoder.encode(f.data) : f.data;
+      var crc = crc32(data);
+
+      var local = new DataView(new ArrayBuffer(30));
+      local.setUint32(0, 0x04034b50, true);
+      local.setUint16(4, 20, true);
+      local.setUint16(6, 0x0800, true);
+      local.setUint16(8, 0, true);
+      local.setUint16(10, dosTime, true);
+      local.setUint16(12, dosDate, true);
+      local.setUint32(14, crc, true);
+      local.setUint32(18, data.length, true);
+      local.setUint32(22, data.length, true);
+      local.setUint16(26, name.length, true);
+      local.setUint16(28, 0, true);
+      parts.push(new Uint8Array(local.buffer), name, data);
+
+      var cd = new DataView(new ArrayBuffer(46));
+      cd.setUint32(0, 0x02014b50, true);
+      cd.setUint16(4, 20, true);
+      cd.setUint16(6, 20, true);
+      cd.setUint16(8, 0x0800, true);
+      cd.setUint16(10, 0, true);
+      cd.setUint16(12, dosTime, true);
+      cd.setUint16(14, dosDate, true);
+      cd.setUint32(16, crc, true);
+      cd.setUint32(20, data.length, true);
+      cd.setUint32(24, data.length, true);
+      cd.setUint16(28, name.length, true);
+      cd.setUint32(38, 0, true);
+      cd.setUint32(42, offset, true);
+      central.push(new Uint8Array(cd.buffer), name);
+
+      offset += 30 + name.length + data.length;
+    });
+
+    var centralSize = 0;
+    central.forEach(function (part) { centralSize += part.length; });
+
+    var eocd = new DataView(new ArrayBuffer(22));
+    eocd.setUint32(0, 0x06054b50, true);
+    eocd.setUint16(8, files.length, true);
+    eocd.setUint16(10, files.length, true);
+    eocd.setUint32(12, centralSize, true);
+    eocd.setUint32(16, offset, true);
+
+    var all = parts.concat(central, [new Uint8Array(eocd.buffer)]);
+    var total = 0;
+    all.forEach(function (part) { total += part.length; });
+    var out = new Uint8Array(total);
+    var pos = 0;
+    all.forEach(function (part) {
+      out.set(part, pos);
+      pos += part.length;
+    });
+    return out;
+  }
+
+  // ---------- submit ----------
+  var submitForm = $("submit-form");
+  var submitBtn = $("submit-btn");
+  var submitResult = $("submit-result");
+  var fileInput = $("file");
+  var fileInfo = $("file-info");
+  var lookupInput = $("lookup-id");
+  var summaryAssignment = $("summary-assignment");
+  var sampleFile = null;
+
+  var README_TEXT = "Учебный проект для проверки ФизBuild.\n";
+  var MAIN_GO = "package main\n\nfunc main() {}\n";
+
+  function sampleBytes(key) {
+    if (key === "green") {
+      return { name: "green.zip", bytes: makeZip([
+        { name: "README.md", data: README_TEXT },
+        { name: "main.go", data: MAIN_GO }
+      ]) };
+    }
+    if (key === "noreadme") {
+      return { name: "no-readme.zip", bytes: makeZip([{ name: "main.go", data: MAIN_GO }]) };
+    }
+    if (key === "nosources") {
+      return { name: "no-sources.zip", bytes: makeZip([{ name: "README.md", data: README_TEXT }]) };
+    }
+    if (key === "empty") {
+      return { name: "empty.zip", bytes: new Uint8Array(0) };
+    }
+    if (key === "notzip") {
+      return { name: "notes.txt", bytes: new TextEncoder().encode("это не zip-архив") };
+    }
+    if (key === "unsafe") {
+      return { name: "unsafe.zip", bytes: makeZip([
+        { name: "../evil.go", data: MAIN_GO },
+        { name: "README.md", data: README_TEXT }
+      ]) };
+    }
+    return null;
+  }
+
+  function formatSize(bytes) {
+    if (bytes < 1024) return bytes + " Б";
+    if (bytes < 1024 * 1024) return (bytes / 1024).toFixed(1).replace(".", ",") + " КБ";
+    return (bytes / (1024 * 1024)).toFixed(1).replace(".", ",") + " МБ";
+  }
+
+  function currentFile() {
+    if (fileInput.files && fileInput.files.length) return fileInput.files[0];
+    return sampleFile;
+  }
+
+  function updateFileInfo() {
+    var f = currentFile();
+    fileInfo.textContent = f ? "Выбран файл: " + f.name + " (" + formatSize(f.size) + ")" : "Файл не выбран";
+  }
+
+  fileInput.addEventListener("change", function () {
+    sampleFile = null;
+    updateFileInfo();
+  });
+
+  var sampleButtons = document.querySelectorAll("[data-sample]");
+  Array.prototype.forEach.call(sampleButtons, function (btn) {
+    btn.addEventListener("click", function () {
+      var sample = sampleBytes(btn.getAttribute("data-sample"));
+      if (!sample) return;
+      var file = new File([sample.bytes], sample.name, { type: "application/zip" });
+      sampleFile = file;
+      try {
+        var dt = new DataTransfer();
+        dt.items.add(file);
+        fileInput.files = dt.files;
+      } catch (e) {
+        fileInput.value = "";
+      }
+      updateFileInfo();
+    });
+  });
+
+  submitForm.addEventListener("submit", function (event) {
+    event.preventDefault();
+    submitBtn.disabled = true;
+    var form = new FormData();
+    form.append("student_id", $("student-id").value);
+    form.append("assignment_id", $("assignment-id").value);
+    var file = currentFile();
+    if (file) form.append("file", file, file.name);
+    api("POST", "/submissions", form).then(function (res) {
+      renderResult(submitResult, res, "submit");
+      if (res.json && res.json.submission && res.json.submission.id) {
+        lookupInput.value = res.json.submission.id;
+        if (res.json.submission.assignment_id) {
+          summaryAssignment.value = res.json.submission.assignment_id;
+        }
+      }
+      if (!res.network) checkHealth();
+    }).then(function () {
+      submitBtn.disabled = false;
+    });
+  });
+
+  // ---------- lookup ----------
+  var lookupResult = $("lookup-result");
+  var lookupButtons = {
+    submission: $("btn-submission"),
+    report: $("btn-report"),
+    analysis: $("btn-analysis")
+  };
+
+  function lookupID() {
+    var id = lookupInput.value.trim();
+    if (!id) {
+      lookupResult.classList.remove("hidden");
+      lookupResult.innerHTML = '<div class="error-box">Введите ID сдачи.</div>';
+      return null;
+    }
+    return id;
+  }
+
+  function runLookup(kind) {
+    var id = lookupID();
+    if (!id) return Promise.resolve();
+    var btn = lookupButtons[kind];
+    btn.disabled = true;
+    var encoded = encodeURIComponent(id);
+    var request;
+    if (kind === "submission") {
+      request = api("GET", "/submissions/" + encoded);
+    } else if (kind === "report") {
+      request = api("GET", "/submissions/" + encoded + "/report");
+    } else {
+      request = api("POST", "/submissions/" + encoded + "/analysis");
+    }
+    return request.then(function (res) {
+      renderResult(lookupResult, res, kind === "analysis" ? "report" : kind);
+      if (!res.network) checkHealth();
+    }).then(function () {
+      btn.disabled = false;
+    });
+  }
+
+  lookupButtons.submission.addEventListener("click", function () { runLookup("submission"); });
+  lookupButtons.report.addEventListener("click", function () { runLookup("report"); });
+  lookupButtons.analysis.addEventListener("click", function () { runLookup("analysis"); });
+  lookupInput.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      runLookup("submission");
+    }
+  });
+
+  // ---------- summary ----------
+  var summaryResult = $("summary-result");
+  var summaryBtn = $("btn-summary");
+
+  function loadSummary() {
+    var assignment = summaryAssignment.value.trim();
+    if (!assignment) {
+      summaryResult.classList.remove("hidden");
+      summaryResult.innerHTML = '<div class="error-box">Введите assignment_id.</div>';
+      return;
+    }
+    summaryBtn.disabled = true;
+    var url = "/assignments/" + encodeURIComponent(assignment) + "/reports";
+    if ($("latest-only").checked) url += "?latest_only=true";
+    api("GET", url).then(function (res) {
+      renderResult(summaryResult, res, "summary");
+      if (!res.network) checkHealth();
+    }).then(function () {
+      summaryBtn.disabled = false;
+    });
+  }
+
+  summaryBtn.addEventListener("click", loadSummary);
+  summaryAssignment.addEventListener("keydown", function (event) {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      loadSummary();
+    }
+  });
+  summaryResult.addEventListener("click", function (event) {
+    var btn = event.target.closest("[data-open-id]");
+    if (!btn) return;
+    lookupInput.value = btn.getAttribute("data-open-id");
+    $("lookup-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    runLookup("submission");
+  });
+
+  updateFileInfo();
+  checkHealth();
+})();
+</script>
+</body>
+</html>
